@@ -142,12 +142,26 @@ export class NotificationService {
       for (const c of contracts) {
         if (c.archiveStatus !== 'none') continue;
         try {
-          await this.reminderRepo.insert({ contractId: c.id, node: n.node, status: 'sent' });
+          // R2-1 修复（spec-pm 2026-12-21）：通知送达时刻落值，notified_at 与 notification.createdAt 同刻
+          const sentAt = new Date();
+          await this.reminderRepo.insert({
+            contractId: c.id,
+            node: n.node,
+            status: 'sent',
+            notifiedAt: sentAt,
+          });
+          // R2-2 修复（spec-pm 2026-12-21）：逾期节点（offset<0）独立口径，不再与正节点共用"天内到期"
+          const dueTitle =
+            n.offset === 0
+              ? '今日到期'
+              : n.offset > 0
+                ? `${n.offset} 天内到期`
+                : `已逾期 ${Math.abs(n.offset)} 天`;
           await this.notify({
             recipientEmployeeId: c.ownerEmployeeId,
             type: 'contract_expire',
-            title: `合同 ${c.contractNo} ${n.offset === 0 ? '今日到期' : `${Math.abs(n.offset)} 天内到期`}`,
-            content: `${c.title}，结束日期 ${c.endDate}，请跟进续签或退租`,
+            title: `合同 ${c.contractNo} ${dueTitle}`,
+            content: `${c.title}，结束日期 ${c.endDate}${n.offset < 0 ? '，已逾期，请立即处理续租或退租' : '，请跟进续签或退租'}`,
             link: `/econtract/contract`,
           });
           sent += 1;
