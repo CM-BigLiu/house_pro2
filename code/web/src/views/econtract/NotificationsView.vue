@@ -129,6 +129,8 @@ function go(row: NotificationItem) {
 
 async function markRead(row: NotificationItem) {
   await readNotification(row.id);
+  // R3-1 修复（spec-pm 裁决 a）：本地乐观置读，消除网络往返窗口内的状态不一致
+  row.readAt = row.readAt || new Date().toISOString();
   ElMessage.success('已标记为已读');
   await load();
   // 已读后校准顶栏徽标（防多端/丢事件漂移）
@@ -139,6 +141,9 @@ async function readAll() {
   readingAll.value = true;
   try {
     await readAllNotifications();
+    // R3-1 修复（spec-pm 裁决 a）：当前页行本地即时置读，随后 load 以服务端为准覆盖
+    const now = new Date().toISOString();
+    list.value.forEach((n) => { if (!n.readAt) n.readAt = now; });
     ElMessage.success('已全部标记为已读');
     await load();
     // 全部已读后徽标归零（refresh 校准）
