@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # B 组跨日 Cron 复验脚本（第 2 轮测试遗留 TC2-B-001/002/003 + R2-1/R2-2 终局复核）
-# 执行窗口：2026-12-19 08:30 之后（Cron 每日 8:30 触发）
-# 前置：①后端 dev server 已保持运行过 08:30 ②B 组合同 60472~60478 在库
+# 执行窗口：2026-12-22 08:30 之后（Cron 每日 8:30 触发；原 12-19 窗口因跨会话无宿主进程错过，造数已平移至 12-22 基准）
+# 前置：①后端 dev server 已保持运行过 08:30 ②B 组合同 60472~60478 在库（end_date 已按 12-22 基准平移：60472=2027-02-20/60473=2027-01-21/60474=2026-12-29/60475=2026-12-22/60476=2026-12-15）
 # 用法：bash 08-测试/verify-b-cron-20261219.sh
 set -uo pipefail
 
@@ -26,12 +26,12 @@ ROWS=$($PSQL "SELECT count(*) FROM ec_reminder WHERE contract_id IN (60472,60473
 ck "reminder 总行数" 5 "$ROWS"
 MAP=$($PSQL "SELECT string_agg(contract_id||':'||node, ',' ORDER BY contract_id) FROM ec_reminder WHERE contract_id IN (60472,60473,60474,60475,60476)")
 ck "节点映射" "60472:60,60473:30,60474:7,60475:0,60476:-7" "$MAP"
-STAT=$($PSQL "SELECT count(DISTINCT status) FROM ec_reminder WHERE contract_id IN (60472,60473,60474,60475,60476) AND status='sent'")
+STAT=$($PSQL "SELECT count(*) FROM ec_reminder WHERE contract_id IN (60472,60473,60474,60475,60476) AND status='sent'")
 ck "status=sent" 5 "$STAT"
-NTF=$($PSQL "SELECT count(*) FROM ec_notification WHERE type='contract_expire' AND recipient_employee_id=1 AND title LIKE 'HT-ZL-20261218-00%'")
+NTF=$($PSQL "SELECT count(*) FROM ec_notification WHERE type='contract_expire' AND recipient_employee_id=1 AND title ~ 'HT-ZL-20261218-00(38|39|40|41|42)'")
 ck "contract_expire 通知数" 5 "$NTF"
-TODAY_ROWS=$($PSQL "SELECT count(*) FROM ec_reminder WHERE created_at::date='2026-12-19'")
-ck "created_at=2026-12-19" 5 "$TODAY_ROWS"
+TODAY_ROWS=$($PSQL "SELECT count(*) FROM ec_reminder WHERE \"createdAt\"::date='2026-12-22'")
+ck "createdAt=2026-12-22" 5 "$TODAY_ROWS"
 
 echo ""
 echo "== TC2-B-002 (contract_id,node) 防重（预期无重复行）=="
