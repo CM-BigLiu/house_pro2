@@ -62,7 +62,14 @@
 
       <!-- 中：PDF 画布 + 覆盖层 -->
       <div class="canvas-wrap" v-loading="rendering">
-        <div ref="stageRef" class="stage" @mousedown="onMouseDown" @mousemove="onMouseMove" @mouseup="onMouseUp">
+        <div
+          ref="stageRef"
+          class="stage"
+          :class="{ readonly: detail.status !== 'draft' }"
+          @mousedown="onMouseDown"
+          @mousemove="onMouseMove"
+          @mouseup="onMouseUp"
+        >
           <canvas ref="canvasRef" class="pdf-canvas" />
           <div
             v-for="(h, idx) in holes"
@@ -71,11 +78,18 @@
             class="hole-box"
             :class="{ active: idx === activeHole, required: h.required !== false }"
             :style="holeBoxStyle(h)"
-            @mousedown.stop="selectHole(idx)"
+            @mousedown.stop="onHoleMouseDown(idx, $event)"
           >
             <span class="hole-label">{{ h.label || (h.holeType === 'signature' ? '签名区' : '日期区') }}</span>
           </div>
           <div v-if="dragRect" class="hole-box dragging" :style="dragStyle" />
+          <!-- 非 draft 禁用遮罩：发布/停用后孔位锁定，给出明确提示而非静默无反应 -->
+          <div v-if="detail.status !== 'draft'" class="readonly-mask">
+            <div class="readonly-tip">
+              {{ detail.status === 'published' ? '模板已发布，孔位配置已锁定（历史合同引用此版本）' : '模板已停用，孔位不可修改' }}
+              <br />如需调整，请先在列表页「复制」为新模板（草稿）后编辑
+            </div>
+          </div>
         </div>
         <div v-if="!detail.pdfFileHash && detail.status === 'draft'" class="empty-tip">请先上传模板 PDF</div>
       </div>
@@ -86,29 +100,51 @@
         <template v-if="activeHole !== null && holes[activeHole]">
           <el-form label-width="72px" size="small">
             <el-form-item label="槽位">
-              <el-select v-model="holes[activeHole].partyKey" style="width: 100%">
+              <el-select v-model="holes[activeHole].partyKey" style="width: 100%" :disabled="detail.status !== 'draft'">
                 <el-option v-for="s in detail.partySlots" :key="s" :label="s" :value="s" />
               </el-select>
             </el-form-item>
             <el-form-item label="类型">
-              <el-radio-group v-model="holes[activeHole].holeType">
+              <el-radio-group v-model="holes[activeHole].holeType" :disabled="detail.status !== 'draft'">
                 <el-radio value="signature">签名</el-radio>
                 <el-radio value="date">日期</el-radio>
               </el-radio-group>
             </el-form-item>
             <el-form-item label="必签">
-              <el-switch v-model="holes[activeHole].required" />
+              <el-switch v-model="holes[activeHole].required" :disabled="detail.status !== 'draft'" />
             </el-form-item>
             <el-form-item label="提示文案">
-              <el-input v-model="holes[activeHole].label" maxlength="100" placeholder="如：请在此处签字" />
+              <el-input v-model="holes[activeHole].label" maxlength="100" placeholder="如：请在此处签字" :disabled="detail.status !== 'draft'" />
             </el-form-item>
-            <el-form-item label="位置">
-              <div class="pos-text">P{{ holes[activeHole].pageNo }} · x={{ holes[activeHole].x }} y={{ holes[activeHole].y }} · {{ holes[activeHole].width }}×{{ holes[activeHole].height }}pt</div>
+            <el-form-item label="坐标(pt)">
+              <div class="pos-grid">
+                <el-input-number
+                  v-model="holes[activeHole].x" :min="0" :max="595" size="small"
+                  controls-position="right" :disabled="detail.status !== 'draft'"
+                  @change="dirty = true" @mousedown.stop
+                />
+                <el-input-number
+                  v-model="holes[activeHole].y" :min="0" :max="842" size="small"
+                  controls-position="right" :disabled="detail.status !== 'draft'"
+                  @change="dirty = true" @mousedown.stop
+                />
+                <el-input-number
+                  v-model="holes[activeHole].width" :min="1" :max="595" size="small"
+                  controls-position="right" :disabled="detail.status !== 'draft'"
+                  @change="dirty = true" @mousedown.stop
+                />
+                <el-input-number
+                  v-model="holes[activeHole].height" :min="1" :max="842" size="small"
+                  controls-position="right" :disabled="detail.status !== 'draft'"
+                  @change="dirty = true" @mousedown.stop
+                />
+              </div>
+              <div class="pos-cap">x / y / 宽 / 高（PDF pt，第 {{ holes[activeHole].pageNo }} 页；可直接输入或拖动孔位框调整）</div>
             </el-form-item>
           </el-form>
           <el-button type="danger" plain size="small" @click="removeHole(activeHole)">删除该孔</el-button>
         </template>
-        <el-empty v-else description="拖拽框选或点击孔位编辑属性" :image-size="60" />
+        <el-empty v-else description="拖拽框选新增孔位，或点击/拖动已有孔位调整位置" :image-size="60" />
       </div>
     </div>
   </div>
@@ -123,7 +159,6 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   fetchTemplatePdfBuffer,
   getTemplate,
-  getTemplatePdfUrl,
   publishTemplate,
   saveTemplateHoles,
   uploadTemplatePdf,
@@ -154,6 +189,31 @@ let viewportSize = { width: 0, height: 0 };
 
 const dragStart = ref<{ x: number; y: number } | null>(null);
 const dragRect = ref<{ left: number; top: number; width: number; height: number } | null>(null);
+
+// 孔位框拖动（缺陷修复：原实现仅选中无拖动，位置不可改）
+const dragHoleIdx = ref<number | null>(null);
+let dragHoleBase: { mx: number; my: number; x: number; y: number } | null = null;
+
+/** 孔位框按下：选中 + 进入拖动（仅草稿） */
+function onHoleMouseDown(idx: number, e: MouseEvent) {
+  selectHole(idx);
+  if (!detail.value || detail.value.status !== 'draft') return; // 已发布/停用由遮罩拦截，此处兜底
+  const h = holes.value[idx];
+  dragHoleIdx.value = idx;
+  dragHoleBase = { mx: e.clientX, my: e.clientY, x: h.x, y: h.y };
+}
+
+/** 孔位框拖动落点：更新 x/y（pt），边界内钳制 */
+function applyHoleDrag(e: MouseEvent) {
+  const idx = dragHoleIdx.value;
+  if (idx === null || !dragHoleBase) return;
+  const h = holes.value[idx];
+  const dxCss = e.clientX - dragHoleBase.mx;
+  const dyCss = e.clientY - dragHoleBase.my;
+  // pt→css 基准位移再回 pt；CSS y 向下增长 = PDF pt y 减小
+  h.x = Math.max(0, cssToPdfPt(pdfPtToCss(dragHoleBase.x) + dxCss));
+  h.y = Math.max(0, cssToPdfPt(pdfPtToCss(dragHoleBase.y) - dyCss));
+}
 
 /** CSS px → PDF pt（PDF.js viewport：canvas px = pt × scale，无 96/72 归一化；
  * 修正说明见 07 task v2.2：旧公式含 96/72 因子导致存库 pt 偏小 25%，与后端 pdf-lib pt 嵌入口径不符） */
@@ -225,6 +285,11 @@ function onMouseDown(e: MouseEvent) {
 }
 
 function onMouseMove(e: MouseEvent) {
+  // 孔位拖动优先（dragHole 模式下不画框）
+  if (dragHoleIdx.value !== null) {
+    applyHoleDrag(e);
+    return;
+  }
   if (!dragStart.value) return;
   const pos = stageOffset(e);
   const s = dragStart.value;
@@ -237,6 +302,13 @@ function onMouseMove(e: MouseEvent) {
 }
 
 function onMouseUp() {
+  // 孔位拖动结束
+  if (dragHoleIdx.value !== null) {
+    dragHoleIdx.value = null;
+    dragHoleBase = null;
+    dirty.value = true;
+    return;
+  }
   if (!dragStart.value || !dragRect.value) return;
   const r = dragRect.value;
   dragStart.value = null;
@@ -327,8 +399,12 @@ async function onPublish() {
   await load();
 }
 
-function preview() {
-  window.open(getTemplatePdfUrl(tplId, 1), '_blank');
+async function preview() {
+  // 修复：window.open 直开 API 无 Authorization 头会 401，改为 blob（带令牌取流后开新页）
+  const buf = await fetchTemplatePdfBuffer(tplId, 1);
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 onMounted(async () => {
@@ -369,4 +445,9 @@ onBeforeUnmount(() => {
 .props { width: 240px; flex-shrink: 0; border-left: 1px solid #ebeef5; padding-left: 12px; overflow-y: auto; }
 .pos-text { font-size: 12px; color: #909399; line-height: 1.5; }
 .empty-tip { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #909399; }
+.stage.readonly { cursor: not-allowed; }
+.readonly-mask { position: absolute; inset: 0; z-index: 20; background: rgba(255,255,255,0.72); display: flex; align-items: center; justify-content: center; pointer-events: all; }
+.readonly-tip { background: #fff; border: 1px solid #dcdfe6; border-radius: 8px; padding: 14px 18px; color: #909399; font-size: 13px; line-height: 1.8; text-align: center; box-shadow: 0 2px 12px rgba(0,0,0,0.08); max-width: 80%; }
+.pos-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.pos-cap { color: #909399; font-size: 12px; margin-top: 4px; line-height: 1.4; }
 </style>

@@ -102,7 +102,7 @@ import {
   createTemplate,
   deleteTemplate,
   disableTemplate,
-  getTemplatePdfUrl,
+  fetchTemplatePdfBuffer,
   getTemplates,
   publishTemplate,
   type TemplateListItem,
@@ -158,8 +158,12 @@ async function create() {
   }
 }
 
-function preview(row: TemplateListItem) {
-  window.open(getTemplatePdfUrl(row.id, 1), '_blank');
+async function preview(row: TemplateListItem) {
+  // 修复：window.open 直开 API 无 Authorization 头会 401，改为 blob（带令牌取流后开新页）
+  const buf = await fetchTemplatePdfBuffer(row.id, 1);
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 async function publish(row: TemplateListItem) {
