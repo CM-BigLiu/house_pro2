@@ -1,0 +1,372 @@
+<template>
+  <div class="editor">
+    <div class="toolbar">
+      <el-button @click="$router.back()">返回</el-button>
+      <div class="tpl-info">
+        <b>{{ detail?.name || '加载中…' }}</b>
+        <el-tag size="small" style="margin-left: 8px">{{ detail?.code }}</el-tag>
+        <el-tag v-if="detail" size="small" :type="detail.status === 'published' ? 'success' : 'info'" style="margin-left: 4px">
+          {{ detail.status === 'published' ? '已发布（不可改孔）' : detail.status === 'disabled' ? '已停用' : '草稿' }}
+        </el-tag>
+      </div>
+      <div v-if="detail" class="actions">
+        <el-upload
+          v-if="detail.status === 'draft'"
+          :show-file-list="false"
+          accept=".pdf"
+          :http-request="onUploadPdf"
+        >
+          <el-button :loading="uploading">上传/替换 PDF</el-button>
+        </el-upload>
+        <el-button
+          v-if="detail.status === 'draft'"
+          type="primary"
+          :loading="saving"
+          @click="saveHoles"
+        >保存孔位{{ dirty ? ' *' : '' }}</el-button>
+        <el-button v-if="detail.status === 'draft'" type="success" @click="onPublish">发布</el-button>
+        <el-button @click="preview">水印预览</el-button>
+      </div>
+    </div>
+
+    <div v-if="detail" class="body">
+      <!-- 左：页面 + 孔列表 -->
+      <div class="side">
+        <div class="pages">
+          <el-button
+            v-for="p in detail.pageCount || 0"
+            :key="p"
+            :type="p === pageNo ? 'primary' : 'default'"
+            size="small"
+            style="margin: 0 4px 4px 0"
+            @click="goPage(p)"
+          >P{{ p }}</el-button>
+        </div>
+        <div class="hole-list">
+          <div class="side-title">孔位清单（{{ holes.length }}）</div>
+          <div
+            v-for="(h, idx) in holes"
+            :key="idx"
+            class="hole-item"
+            :class="{ active: idx === activeHole, 'other-page': h.pageNo !== pageNo }"
+            @click="selectHole(idx)"
+          >
+            <span class="hole-page">P{{ h.pageNo }}</span>
+            <span class="hole-party">{{ h.partyKey }}</span>
+            <span class="hole-type">{{ h.holeType === 'signature' ? '签名' : '日期' }}</span>
+            <el-button link type="danger" size="small" @click.stop="removeHole(idx)">删</el-button>
+          </div>
+          <el-empty v-if="!holes.length" description="在 PDF 页面上拖拽即可打孔" :image-size="60" />
+        </div>
+      </div>
+
+      <!-- 中：PDF 画布 + 覆盖层 -->
+      <div class="canvas-wrap" v-loading="rendering">
+        <div ref="stageRef" class="stage" @mousedown="onMouseDown" @mousemove="onMouseMove" @mouseup="onMouseUp">
+          <canvas ref="canvasRef" class="pdf-canvas" />
+          <div
+            v-for="(h, idx) in holes"
+            v-show="h.pageNo === pageNo"
+            :key="idx"
+            class="hole-box"
+            :class="{ active: idx === activeHole, required: h.required !== false }"
+            :style="holeBoxStyle(h)"
+            @mousedown.stop="selectHole(idx)"
+          >
+            <span class="hole-label">{{ h.label || (h.holeType === 'signature' ? '签名区' : '日期区') }}</span>
+          </div>
+          <div v-if="dragRect" class="hole-box dragging" :style="dragStyle" />
+        </div>
+        <div v-if="!detail.pdfFileHash && detail.status === 'draft'" class="empty-tip">请先上传模板 PDF</div>
+      </div>
+
+      <!-- 右：属性面板 -->
+      <div class="props">
+        <div class="side-title">孔位属性</div>
+        <template v-if="activeHole !== null && holes[activeHole]">
+          <el-form label-width="72px" size="small">
+            <el-form-item label="槽位">
+              <el-select v-model="holes[activeHole].partyKey" style="width: 100%">
+                <el-option v-for="s in detail.partySlots" :key="s" :label="s" :value="s" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="类型">
+              <el-radio-group v-model="holes[activeHole].holeType">
+                <el-radio value="signature">签名</el-radio>
+                <el-radio value="date">日期</el-radio>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="必签">
+              <el-switch v-model="holes[activeHole].required" />
+            </el-form-item>
+            <el-form-item label="提示文案">
+              <el-input v-model="holes[activeHole].label" maxlength="100" placeholder="如：请在此处签字" />
+            </el-form-item>
+            <el-form-item label="位置">
+              <div class="pos-text">P{{ holes[activeHole].pageNo }} · x={{ holes[activeHole].x }} y={{ holes[activeHole].y }} · {{ holes[activeHole].width }}×{{ holes[activeHole].height }}pt</div>
+            </el-form-item>
+          </el-form>
+          <el-button type="danger" plain size="small" @click="removeHole(activeHole)">删除该孔</el-button>
+        </template>
+        <el-empty v-else description="拖拽框选或点击孔位编辑属性" :image-size="60" />
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
+  fetchTemplatePdfBuffer,
+  getTemplate,
+  getTemplatePdfUrl,
+  publishTemplate,
+  saveTemplateHoles,
+  uploadTemplatePdf,
+  type TemplateDetail,
+  type TemplateHole,
+} from '@/api/econtract';
+
+(pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerUrl;
+
+const route = useRoute();
+const tplId = Number(route.params.id);
+const SCALE = 1.2;
+
+const detail = ref<TemplateDetail | null>(null);
+const holes = ref<TemplateHole[]>([]);
+const pageNo = ref(1);
+const activeHole = ref<number | null>(null);
+const dirty = ref(false);
+
+const canvasRef = ref<HTMLCanvasElement>();
+const stageRef = ref<HTMLDivElement>();
+const rendering = ref(false);
+const uploading = ref(false);
+const saving = ref(false);
+
+let pdfDoc: any = null;
+let viewportSize = { width: 0, height: 0 };
+
+const dragStart = ref<{ x: number; y: number } | null>(null);
+const dragRect = ref<{ left: number; top: number; width: number; height: number } | null>(null);
+
+/** CSS px → PDF pt（PDF.js viewport：canvas px = pt × scale，无 96/72 归一化；
+ * 修正说明见 07 task v2.2：旧公式含 96/72 因子导致存库 pt 偏小 25%，与后端 pdf-lib pt 嵌入口径不符） */
+function cssToPdfPt(px: number): number {
+  return Math.round(px / SCALE);
+}
+function pdfPtToCss(pt: number): number {
+  return pt * SCALE;
+}
+
+function load(): Promise<void> {
+  return getTemplate(tplId).then((res: any) => {
+    detail.value = res as TemplateDetail;
+    holes.value = (res.holes || []).map((h: TemplateHole) => ({ ...h }));
+    dirty.value = false;
+    if (res.pdfFileHash && !pdfDoc) return openPdf();
+  });
+}
+
+async function openPdf() {
+  rendering.value = true;
+  try {
+    const data = await fetchTemplatePdfBuffer(tplId, 0);
+    pdfDoc = await (pdfjsLib as any).getDocument({ data }).promise;
+    await renderPage(pageNo.value);
+  } finally {
+    rendering.value = false;
+  }
+}
+
+async function renderPage(p: number) {
+  if (!pdfDoc || !canvasRef.value) return;
+  const page = await pdfDoc.getPage(p);
+  const viewport = page.getViewport({ scale: SCALE });
+  viewportSize = { width: viewport.width, height: viewport.height };
+  const canvas = canvasRef.value;
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  canvas.style.width = `${viewport.width}px`;
+  canvas.style.height = `${viewport.height}px`;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+}
+
+function goPage(p: number) {
+  if (p === pageNo.value) return;
+  pageNo.value = p;
+  activeHole.value = null;
+  renderPage(p);
+}
+
+function selectHole(idx: number) {
+  activeHole.value = idx;
+  if (holes.value[idx] && holes.value[idx].pageNo !== pageNo.value) {
+    goPage(holes.value[idx].pageNo);
+  }
+}
+
+function stageOffset(e: MouseEvent) {
+  const rect = stageRef.value!.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function onMouseDown(e: MouseEvent) {
+  if (!detail.value || detail.value.status !== 'draft' || !detail.value.pageCount) return;
+  if (e.button !== 0) return;
+  const pos = stageOffset(e);
+  dragStart.value = pos;
+  dragRect.value = { left: pos.x, top: pos.y, width: 0, height: 0 };
+}
+
+function onMouseMove(e: MouseEvent) {
+  if (!dragStart.value) return;
+  const pos = stageOffset(e);
+  const s = dragStart.value;
+  dragRect.value = {
+    left: Math.min(s.x, pos.x),
+    top: Math.min(s.y, pos.y),
+    width: Math.abs(pos.x - s.x),
+    height: Math.abs(pos.y - s.y),
+  };
+}
+
+function onMouseUp() {
+  if (!dragStart.value || !dragRect.value) return;
+  const r = dragRect.value;
+  dragStart.value = null;
+  dragRect.value = null;
+  if (r.width < 10 || r.height < 8) return; // 视为误触/点击
+  const hole: TemplateHole = {
+    partyKey: detail.value?.partySlots[0] || 'tenant_1',
+    holeType: 'signature',
+    pageNo: pageNo.value,
+    x: cssToPdfPt(r.left),
+    y: cssToPdfPt(viewportSize.height - r.top - r.height),
+    width: cssToPdfPt(r.width),
+    height: cssToPdfPt(r.height),
+    required: true,
+    label: '',
+  };
+  holes.value.push(hole);
+  activeHole.value = holes.value.length - 1;
+  dirty.value = true;
+}
+
+function removeHole(idx: number) {
+  holes.value.splice(idx, 1);
+  activeHole.value = null;
+  dirty.value = true;
+}
+
+function holeBoxStyle(h: TemplateHole) {
+  return {
+    left: `${pdfPtToCss(h.x)}px`,
+    top: `${viewportSize.height - pdfPtToCss(h.y + h.height)}px`,
+    width: `${pdfPtToCss(h.width)}px`,
+    height: `${pdfPtToCss(h.height)}px`,
+  };
+}
+
+const dragStyle = computed(() => ({
+  left: `${dragRect.value?.left}px`,
+  top: `${dragRect.value?.top}px`,
+  width: `${dragRect.value?.width}px`,
+  height: `${dragRect.value?.height}px`,
+}));
+
+async function onUploadPdf(opt: any) {
+  uploading.value = true;
+  try {
+    const res: any = await uploadTemplatePdf(tplId, opt.file as File);
+    ElMessage.success(`PDF 已更新，共 ${res.pageCount} 页`);
+    pdfDoc = null;
+    pageNo.value = 1;
+    await load();
+  } catch (e: any) {
+    ElMessage.error(e?.message || '上传失败');
+  } finally {
+    uploading.value = false;
+  }
+}
+
+async function saveHoles() {
+  saving.value = true;
+  try {
+    // 保存前按槽位内顺序补全 sort，保证 (template_id, party_key, sort) 唯一
+    const counters = new Map<string, number>();
+    const payload = holes.value.map((h) => {
+      const next = (counters.get(h.partyKey) || 0) + 1;
+      counters.set(h.partyKey, next);
+      return { ...h, sort: next };
+    });
+    await saveTemplateHoles(tplId, payload);
+    dirty.value = false;
+    ElMessage.success('孔位已保存');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '保存失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function onPublish() {
+  if (dirty.value) return ElMessage.warning('请先保存孔位再发布');
+  const missing = (detail.value?.partySlots || []).filter(
+    (s) => s !== 'self_company' && !holes.value.some((h) => h.partyKey === s && h.holeType === 'signature' && h.required !== false),
+  );
+  if (missing.length) return ElMessage.warning(`槽位 ${missing.join('、')} 缺少必签签名孔，无法发布`);
+  await ElMessageBox.confirm('发布后不可再修改孔位，确认发布？', '发布确认', { type: 'warning' }).catch(() => null as never);
+  await publishTemplate(tplId, '发布');
+  ElMessage.success('模板已发布');
+  await load();
+}
+
+function preview() {
+  window.open(getTemplatePdfUrl(tplId, 1), '_blank');
+}
+
+onMounted(async () => {
+  await load();
+});
+
+onBeforeUnmount(() => {
+  pdfDoc?.destroy?.();
+  pdfDoc = null;
+});
+</script>
+
+<style scoped>
+.editor { padding: 12px; height: 100%; display: flex; flex-direction: column; }
+.toolbar { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
+.tpl-info { display: flex; align-items: center; }
+.actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.body { flex: 1; display: flex; gap: 12px; min-height: 0; }
+.side { width: 230px; flex-shrink: 0; overflow-y: auto; }
+.side-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; color: #303133; }
+.pages { margin-bottom: 12px; }
+.hole-list { display: flex; flex-direction: column; gap: 4px; }
+.hole-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid #ebeef5; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.hole-item.active { border-color: #409eff; background: #ecf5ff; }
+.hole-item.other-page { opacity: 0.55; }
+.hole-page { color: #909399; }
+.hole-party { flex: 1; font-weight: 500; }
+.hole-type { color: #409eff; }
+.canvas-wrap { flex: 1; overflow: auto; background: #f0f2f5; position: relative; border-radius: 6px; }
+.stage { position: relative; width: fit-content; margin: 12px auto; box-shadow: 0 2px 8px rgba(0,0,0,0.12); cursor: crosshair; user-select: none; }
+.pdf-canvas { display: block; }
+.hole-box { position: absolute; border: 2px dashed #409eff; background: rgba(64, 158, 255, 0.08); border-radius: 2px; cursor: move; }
+.hole-box.required { border-color: #409eff; }
+.hole-box:not(.required) { border-color: #e6a23c; background: rgba(230, 162, 60, 0.08); }
+.hole-box.active { border-style: solid; box-shadow: 0 0 0 3px rgba(64, 158, 255, 0.25); }
+.hole-box.dragging { border-color: #67c23a; background: rgba(103, 194, 58, 0.12); }
+.hole-label { position: absolute; left: 4px; top: -18px; font-size: 12px; color: #409eff; white-space: nowrap; }
+.props { width: 240px; flex-shrink: 0; border-left: 1px solid #ebeef5; padding-left: 12px; overflow-y: auto; }
+.pos-text { font-size: 12px; color: #909399; line-height: 1.5; }
+.empty-tip { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #909399; }
+</style>

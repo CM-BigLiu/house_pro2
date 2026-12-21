@@ -10,6 +10,7 @@ import { HouseModule } from './modules/house/house.module';
 import { FinanceModule } from './modules/finance/finance.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { EventsModule } from './modules/events/events.module';
+import { EcontractModule } from './modules/econtract/econtract.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionGuard } from './common/guards/permission.guard';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -33,6 +34,7 @@ import { SeedModule } from './database/seeds/seed.module';
     FinanceModule,
     DashboardModule,
     EventsModule,
+    EcontractModule,
     SeedModule,
   ],
   controllers: [UploadController],

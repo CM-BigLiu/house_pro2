@@ -318,22 +318,37 @@ describe('房管房支付、现金与财务审核界面', () => {
   });
 
   it('下期卡片期次取自接口返回的真实账单期次，而非日历下月', async () => {
+    // 月份动态化：本期=当前月、下期=下月，消除与真实日期的耦合（存量测试写死 2026-10 导致跨月失败）
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const cur = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    const nextDate = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const nxt = `${nextDate.getFullYear()}-${pad(nextDate.getMonth() + 1)}`;
+    const laterDate = new Date(now.getFullYear(), now.getMonth() + 2, 1);
+    const later = `${laterDate.getFullYear()}-${pad(laterDate.getMonth() + 1)}`;
+    const curDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const curRow = {
+      ...row,
+      dueDate: `${cur}-15`,
+      periodStart: `${cur}-01`,
+      periodEnd: `${cur}-${curDays}`,
+    };
     vi.mocked(getBusinessCalendar).mockResolvedValue({
-      period: '2026-10',
+      period: cur,
       buckets: [
-        { direction: 'pay', period: '2026-10', amount: 100, count: 1, list: [row] },
-        { direction: 'pay', period: '2027-01', amount: 200, count: 1, list: [{ ...row, id: 4, dueDate: '2027-01-15', periodStart: '2027-01-01', periodEnd: '2027-03-31', remaining: 200 }] },
-        { direction: 'receive', period: '2026-10', amount: 0, count: 0, list: [] },
-        { direction: 'receive', period: '2027-01', amount: 0, count: 0, list: [] },
+        { direction: 'pay', period: cur, amount: 100, count: 1, list: [curRow] },
+        { direction: 'pay', period: nxt, amount: 200, count: 1, list: [{ ...curRow, id: 4, dueDate: `${nxt}-15`, periodStart: `${nxt}-01`, periodEnd: `${nxt}-15`, remaining: 200 }] },
+        { direction: 'receive', period: cur, amount: 0, count: 0, list: [] },
+        { direction: 'receive', period: nxt, amount: 0, count: 0, list: [] },
       ],
       overdue: [],
     });
     const root = await mount(ManagedBusinessView);
     const titles = [...root.querySelectorAll('.month-card h3')].map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim());
-    expect(titles).toContain('本期账单 · 2026-10');
-    expect(titles).toContain('下期账单 · 2027-01');
-    expect(titles).toContain('下期收款 · 2027-01');
-    expect(titles.some((title) => title.includes('2026-11'))).toBe(false);
+    expect(titles).toContain(`本期账单 · ${cur}`);
+    expect(titles).toContain(`下期账单 · ${nxt}`);
+    expect(titles).toContain(`下期收款 · ${nxt}`);
+    expect(titles.some((title) => title.includes(later))).toBe(false);
     const next = [...root.querySelectorAll('.month-card')].find((el) => el.querySelector('h3')?.textContent?.includes('下期账单'))!;
     expect(next.querySelector('header')?.textContent).toContain('¥200.00');
   });

@@ -3,6 +3,7 @@ import { PropertyManagementService } from '../modules/house/services/property-ma
 import { RentalSet } from '../modules/house/entities/rental-set.entity';
 import { RentalRoom } from '../modules/house/entities/rental-room.entity';
 import { Community } from '../modules/house/entities/community.entity';
+import { Deal } from '../modules/house/entities/deal.entity';
 import { RentalService } from '../modules/house/services/rental.service';
 
 /** 使用独立事务验证真实 PostgreSQL 查询；负数 ID 不消耗业务序列，所有测试数据最终回滚。 */
@@ -17,7 +18,7 @@ describe('房管房管理 PostgreSQL 集成', () => {
     ds = new DataSource({ type: 'postgres', host: process.env.DB_HOST || 'localhost',
       port: Number(process.env.DB_PORT || 5432), username: process.env.DB_USERNAME || 'postgres',
       password: process.env.DB_PASSWORD || 'postgres', database: process.env.DB_DATABASE || 'house_pro',
-      entities: [RentalSet, RentalRoom, Community], synchronize: false, logging: false });
+      entities: [RentalSet, RentalRoom, Community, Deal], synchronize: false, logging: false });
     await ds.initialize();
     runner = ds.createQueryRunner(); await runner.connect(); await runner.startTransaction();
     service = new PropertyManagementService(runner.manager.getRepository(RentalSet));

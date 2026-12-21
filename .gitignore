@@ -15,3 +15,25 @@ Thumbs.db
 # pnpm 依赖缓存
 .pnpm-store/
 
+# 工具链产物（可由 pg-skills 重新生成）
+.pg/
+.opencode/
+
+# 数据库转储（含业务数据，不入库）
+backups/
+*.sql
+*.dump
+
+# 调试日志
+*.log
+tmp_hook_out.txt
+
+
+# 电子合同本地运行产物（合同 PDF/存证数据，不入库）
+code/server/storage/
+
+# 浏览器自动化与辩论/测试临时产物
+.playwright-mcp/
+debate.config.json
+econtract-hole-editor.png
+qa2-*.yml

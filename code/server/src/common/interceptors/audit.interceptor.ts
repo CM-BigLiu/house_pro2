@@ -54,7 +54,8 @@ export class AuditInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest();
     const method = request.method;
 
-    if (!audit || !isMutatingMethod(method)) {
+    // 显式 @Audit 的 GET 也落审计（BUG-012R：合同下载等读操作留痕；未显式标注的 GET 仍跳过）
+    if (!audit || (!isMutatingMethod(method) && method !== 'GET')) {
       return next.handle();
     }
 

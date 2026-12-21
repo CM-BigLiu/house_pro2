@@ -14,5 +14,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     include: ['tests/**/*.spec.ts'],
+    // Node ≥22 实验性全局 localStorage 遮蔽 jsdom 实现的兼容回填（详见 setup 文件头注释）
+    setupFiles: ['tests/setup.global-storage.ts'],
   },
 });

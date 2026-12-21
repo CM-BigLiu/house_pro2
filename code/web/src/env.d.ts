@@ -4,3 +4,10 @@ declare module 'element-plus/dist/locale/zh-cn.mjs' {
   const zhCn: Language;
   export default zhCn;
 }
+
+// Vite ?url 资产导入（pdfjs worker 等）无类型声明，统一按字符串 URL 处理
+declare module '*?url' {
+  const url: string;
+  export default url;
+}
+

@@ -56,6 +56,10 @@ export class Checkout {
   @Column({ name: 'creator_id' })
   creatorId: number;
 
+  /** 电子合同联动列（econtract 模块在解除完成事务内只读回写；一期数据模型 §6.2，与迁移 1792400000000 对齐） */
+  @Column({ name: 'econtract_id', type: 'bigint', nullable: true })
+  econtractId: number | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

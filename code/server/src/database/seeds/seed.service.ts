@@ -89,6 +89,13 @@ export class SeedService implements OnModuleInit {
       { code: 'system:log', name: '操作日志', type: 'menu', path: '/system/log', module: 'system', sort: 6 },
       { code: 'system:config', name: '系统配置', type: 'menu', path: '/system/config', module: 'system', sort: 7 },
       { code: 'system:approval', name: '审批中心', type: 'menu', path: '/system/approval', module: 'system', sort: 8 },
+      { code: 'econtract', name: '电子合同', type: 'menu', sort: 5 },
+      { code: 'econtract:contract', name: '合同管理', type: 'menu', path: '/econtract/contract', module: 'econtract', sort: 1 },
+      { code: 'econtract:template', name: '合同模板', type: 'menu', path: '/econtract/template', module: 'econtract', sort: 2 },
+      { code: 'econtract:sign', name: '签署中心', type: 'menu', path: '/econtract/sign', module: 'econtract', sort: 3 },
+      { code: 'econtract:notification', name: '通知中心', type: 'menu', path: '/econtract/notifications', module: 'econtract', sort: 3.5 },
+      { code: 'econtract:stats', name: '签署统计', type: 'menu', path: '/econtract/stats', module: 'econtract', sort: 4 },
+      { code: 'econtract:config', name: '合同配置', type: 'menu', path: '/econtract/config', module: 'econtract', sort: 5, hidden: true },
     ];
     const actions = [
       { code: 'house:customer:appointment', name: '客户约看', type: 'action', module: 'house' },
@@ -132,6 +139,28 @@ export class SeedService implements OnModuleInit {
       { code: 'deposit:export', name: '导出押金', type: 'action', module: 'house' },
       { code: 'deposit:refund', name: '退还押金', type: 'action', module: 'house' },
       { code: 'deposit:deduct', name: '扣留押金', type: 'action', module: 'house' },
+      { code: 'econtract:contract:list', name: '查看合同列表', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:add', name: '新建合同（模板实例化）', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:edit', name: '编辑合同草稿', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:submit', name: '提交合同', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:approve', name: '合同审批', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:void', name: '作废合同', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:change', name: '续签/归档/纸质签署', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:download', name: '下载合同', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:downloadOriginal', name: '下载无水印原件', type: 'action', module: 'econtract' },
+      { code: 'econtract:contract:export', name: '导出合同列表', type: 'action', module: 'econtract' },
+      { code: 'econtract:template:list', name: '查看模板', type: 'action', module: 'econtract' },
+      { code: 'econtract:template:add', name: '新建模板', type: 'action', module: 'econtract' },
+      { code: 'econtract:template:edit', name: '编辑模板/打孔位', type: 'action', module: 'econtract' },
+      { code: 'econtract:template:publish', name: '发布/停用模板', type: 'action', module: 'econtract' },
+      { code: 'econtract:template:delete', name: '删除模板', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:list', name: '查看签署任务', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:create', name: '发起签署', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:remind', name: '催签/刷新二维码', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:revoke', name: '撤回签署', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:download', name: '下载存证包', type: 'action', module: 'econtract' },
+      { code: 'econtract:sign:verify', name: '发起验签', type: 'action', module: 'econtract' },
+      { code: 'econtract:config:edit', name: '电子合同配置', type: 'action', module: 'econtract' },
     ];
 
     // 顶层菜单补 module，便于前端按模块分组展示
@@ -314,6 +343,8 @@ export class SeedService implements OnModuleInit {
     grants.finance_clerk.push('finance:plan:modify', 'finance:arrears:modify');
     for (const roleCode of ['super_admin','company_admin','store_manager','finance_manager']) grants[roleCode].push('finance:export');
     for (const roleCode of ['super_admin','company_admin','store_manager','finance_manager']) grants[roleCode].push('finance:plan:modify', 'finance:income_cost:modify', 'finance:performance:modify', 'finance:accounting:modify', 'finance:arrears:modify');
+    // 电子合同二期新增入口：合同配置（econtract:config:edit）授予管理与超管角色
+    for (const roleCode of ['super_admin', 'company_admin']) grants[roleCode].push('econtract:config:edit');
     for (const roleCode of Object.keys(grants)) grants[roleCode].push('finance:deal');
     const codes = [...new Set(Object.values(grants).flat())];
     const permissions = await this.permissionRepo.find({ where: { code: In(codes) } });

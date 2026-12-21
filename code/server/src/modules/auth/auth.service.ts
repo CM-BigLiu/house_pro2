@@ -262,6 +262,18 @@ export class AuthService {
         ],
       },
       {
+        id: 'econtract',
+        label: '电子合同',
+        icon: 'building-2',
+        children: [
+          { id: 'contract', label: '合同管理', path: '/econtract/contract', permission: 'econtract:contract' },
+          { id: 'template', label: '合同模板', path: '/econtract/template', permission: 'econtract:template' },
+          { id: 'sign', label: '签署中心', path: '/econtract/sign', permission: 'econtract:sign' },
+          { id: 'notifications', label: '通知中心', path: '/econtract/notifications', permission: 'econtract:contract' },
+          { id: 'stats', label: '签署统计', path: '/econtract/stats', permission: 'econtract:sign' },
+        ],
+      },
+      {
         id: 'system',
         label: '系统管理',
         icon: 'settings',

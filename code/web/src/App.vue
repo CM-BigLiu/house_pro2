@@ -5,7 +5,8 @@ import AppSidebar from './components/Layout/AppSidebar.vue';
 import AppHeader from './components/Layout/AppHeader.vue';
 
 const route = useRoute();
-const isLogin = computed(() => route.path === '/login');
+/** 登录页与 meta.public 公开页（如 H5 签署页）不套管理端布局 */
+const isStandalone = computed(() => route.path === '/login' || !!route.meta.public);
 const sidebarOpen = ref(false);
 
 watch(() => route.fullPath, () => {
@@ -15,7 +16,7 @@ watch(() => route.fullPath, () => {
 
 <template>
   <div class="app">
-    <template v-if="!isLogin">
+    <template v-if="!isStandalone">
       <a class="skip-link" href="#main-content">跳到主内容</a>
       <AppSidebar :open="sidebarOpen" @close="sidebarOpen = false" />
       <button

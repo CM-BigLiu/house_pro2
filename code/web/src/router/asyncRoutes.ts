@@ -265,4 +265,48 @@ export const asyncRoutes: RouteRecordRaw[] = [
     component: () => import('@/views/house/DepositView.vue'),
     meta: { title: '押金管理', permission: 'house:deposit' },
   },
+  // ===== 电子合同（需规 v1.1）=====
+  {
+    path: '/econtract/template',
+    name: 'EcontractTemplate',
+    component: () => import('@/views/econtract/TemplateListView.vue'),
+    meta: { title: '合同模板', permission: 'econtract:template' },
+  },
+  {
+    path: '/econtract/template/edit/:id',
+    name: 'EcontractTemplateEdit',
+    component: () => import('@/views/econtract/TemplateEditView.vue'),
+    meta: { title: '模板打孔配置', permission: 'econtract:template', actionPermission: 'econtract:template:edit', hidden: true },
+  },
+  {
+    path: '/econtract/contract',
+    name: 'EcontractContract',
+    component: () => import('@/views/econtract/ContractListView.vue'),
+    meta: { title: '合同管理', permission: 'econtract:contract' },
+  },
+  {
+    path: '/econtract/sign',
+    name: 'EcontractSign',
+    component: () => import('@/views/econtract/SignTaskListView.vue'),
+    meta: { title: '签署中心', permission: 'econtract:sign' },
+  },
+  // ----- 电子合同二期（菜单后补，先保证直链可达）-----
+  {
+    path: '/econtract/notifications',
+    name: 'EcontractNotifications',
+    component: () => import('@/views/econtract/NotificationsView.vue'),
+    meta: { title: '通知中心', permission: 'econtract:contract' },
+  },
+  {
+    path: '/econtract/stats',
+    name: 'EcontractStats',
+    component: () => import('@/views/econtract/StatsView.vue'),
+    meta: { title: '签署统计', permission: 'econtract:sign' },
+  },
+  {
+    path: '/econtract/config',
+    name: 'EcontractConfig',
+    component: () => import('@/views/econtract/ConfigView.vue'),
+    meta: { title: '合同配置' },
+  },
 ];

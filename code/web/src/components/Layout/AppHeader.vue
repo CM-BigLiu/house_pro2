@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Bell, ChevronDown, ListTodo, LogOut, Menu } from 'lucide-vue-next';
 import { useUserStore } from '../../stores/user';
+import { useEcontractNotificationStore } from '../../stores/econtractNotification';
+import { connectSocket, getSocket } from '@/utils/socket';
 import { getBreadcrumbs } from '@/router/breadcrumb';
 
 const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
+const notificationStore = useEcontractNotificationStore();
 const emit = defineEmits<{ 'toggle-sidebar': [] }>();
 
 const breadcrumbs = computed(() => getBreadcrumbs(route.path, route.meta?.title, route.query.source));
@@ -16,6 +19,22 @@ const user = computed(() => userStore.userInfo ?? { name: '用户' });
 const initials = computed(() => {
   const n = user.value.name;
   return n ? n.charAt(0) : '用';
+});
+
+/** 顶栏徽标聚合：待办数 + 电子合同未读数（均为 0 时隐藏） */
+const badgeTotal = computed(() => notificationStore.badgeTotal);
+
+onMounted(() => {
+  // 登录后取徽标基线；整页刷新后 socket 未连则补连（幂等，复用既有 events 连接）
+  notificationStore.refresh();
+  if (userStore.isLoggedIn && !getSocket()?.connected) {
+    connectSocket();
+  }
+});
+
+onUnmounted(() => {
+  // 布局卸载（登出/公开页）时归零，避免下个账号看到残留计数
+  notificationStore.reset();
 });
 
 async function handleUserCommand(command: string) {
@@ -51,9 +70,11 @@ async function handleUserCommand(command: string) {
       </div>
     </div>
     <div class="header-right">
-      <button type="button" class="icon-btn" aria-label="我的待办" title="我的待办" @click="router.push('/home/todos')">
-        <Bell :size="17" />
-      </button>
+      <el-badge class="bell-badge" :value="badgeTotal" :max="99" :hidden="badgeTotal === 0">
+        <button type="button" class="icon-btn" aria-label="我的待办" title="我的待办" @click="router.push('/home/todos')">
+          <Bell :size="17" />
+        </button>
+      </el-badge>
       <div class="header-divider"></div>
       <el-dropdown trigger="click" @command="handleUserCommand">
         <button type="button" class="user" aria-label="打开用户菜单">
@@ -143,6 +164,14 @@ async function handleUserCommand(command: string) {
 }
 .icon-btn:hover { background: var(--ink-100); color: var(--ink-800); }
 .icon-btn.is-active { background: var(--primary-soft); color: var(--primary); }
+.bell-badge {
+  flex: none;
+  display: inline-flex;
+  :deep(.el-badge__content) {
+    top: 4px;
+    right: -4px;
+  }
+}
 .header-divider {
   width: 1px;
   height: 20px;

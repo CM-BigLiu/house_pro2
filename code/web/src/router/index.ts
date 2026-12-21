@@ -11,6 +11,12 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true },
   },
   {
+    path: '/sign/:token',
+    name: 'EcontractSignH5',
+    component: () => import('@/views/econtract/SignH5View.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/',
     redirect: '/home',
   },

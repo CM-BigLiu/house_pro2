@@ -27,6 +27,7 @@ const iconMap: Record<string, any> = {
 
 const activeTop = computed(() => {
   const path = route.path;
+  if (path.startsWith('/econtract')) return 'econtract';
   if (path.startsWith('/house')) return 'house';
   if (path.startsWith('/finance')) return 'finance';
   if (path.startsWith('/system')) return 'system';
