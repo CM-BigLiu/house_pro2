@@ -35,7 +35,9 @@ watch(() => route.fullPath, () => {
         </main>
       </div>
     </template>
-    <router-view v-else />
+    <!-- 修复 R3-3：standalone 分支补 key，同路由不同 token（如换签署链接）时组件重挂载，
+         避免 H5 签署页停留在上一个 token 的失败态 -->
+    <router-view v-else :key="route.fullPath" />
   </div>
 </template>
 
