@@ -349,6 +349,25 @@ export const PARTY_TYPE_LABELS: Record<string, string> = {
 /** 默认槽位模板：我方 → 房东 → 租客 */
 export const DEFAULT_PARTY_SLOTS = ['self_company', 'landlord_1', 'tenant_1'];
 
+/** 参与方槽位中文名（含序号区分多参与方）：self_company→我方企业、landlord_1→房东1 … */
+const SLOT_PREFIX_LABELS: Record<string, string> = {
+  landlord: '房东',
+  tenant: '租客',
+  buyer: '买家',
+  seller: '卖家',
+  company: '企业客户',
+  guarantor: '担保人',
+  agent: '经办人',
+};
+
+export function partySlotLabel(key: string | null | undefined): string {
+  if (!key) return '';
+  if (key === 'self_company') return '我方企业';
+  const m = key.match(/^([a-z_]+?)_(\d+)$/);
+  if (m) return `${SLOT_PREFIX_LABELS[m[1]] || m[1]}${m[2]}`;
+  return SLOT_PREFIX_LABELS[key] || key;
+}
+
 /** ============ 二期：变更/解除/关联协议（契约 C-09，BK-06） ============ */
 
 export interface ContractRelation {
@@ -470,6 +489,7 @@ export const getUnreadNotificationCount = () =>
 /** 通知类型中文与标签着色（含后端全部类型，未知类型回退原值） */
 export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   sign_completed: '签署完成',
+  sign_remind: '催签',
   sign_declined: '拒签',
   contract_expire: '到期提醒',
   contract_terminated_finance: '解除与财务',

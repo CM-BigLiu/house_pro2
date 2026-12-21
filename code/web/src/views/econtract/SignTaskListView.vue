@@ -53,7 +53,9 @@
 
         <h4>参与方与签署进度</h4>
         <el-table :data="detail.parties" size="small" border>
-          <el-table-column prop="partyKey" label="槽位" width="120" />
+          <el-table-column label="槽位" width="120">
+            <template #default="{ row }">{{ partySlotLabel(row.partyKey) }}</template>
+          </el-table-column>
           <el-table-column prop="partyName" label="姓名" />
           <el-table-column label="状态" width="90">
             <template #default="{ row }">
@@ -82,7 +84,7 @@
       <div class="qr-box">
         <img v-if="qr" :src="qr" alt="签署二维码" />
         <p class="qr-tip">请客户连接门店 WiFi 后扫码；二维码 {{ ttlText }} 内有效</p>
-        <p class="qr-sub">槽位：{{ qrParty?.partyKey }}（{{ qrParty?.partyName }}）</p>
+        <p class="qr-sub">槽位：{{ partySlotLabel(qrParty?.partyKey) }}（{{ qrParty?.partyName }}）</p>
       </div>
     </el-dialog>
   </div>
@@ -96,6 +98,7 @@ import {
   TASK_STATUS_LABELS,
   getSignTask,
   getSignTasks,
+  partySlotLabel,
   refreshSignQr,
   remindSign,
   revokeSignTask,

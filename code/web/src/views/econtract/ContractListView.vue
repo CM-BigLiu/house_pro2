@@ -124,10 +124,14 @@
 
         <h4>参与方</h4>
         <el-table :data="detail.parties" size="small" border>
-          <el-table-column prop="partyKey" label="槽位" width="120" />
+          <el-table-column label="槽位" width="120">
+          <template #default="{ row }">{{ partySlotLabel(row.partyKey) }}</template>
+        </el-table-column>
           <el-table-column prop="partyName" label="姓名" />
           <el-table-column prop="phone" label="手机号" width="130" />
-          <el-table-column prop="signStatus" label="签署状态" width="90" />
+          <el-table-column label="签署状态" width="90">
+          <template #default="{ row }">{{ PARTY_STATUS_LABELS[row.signStatus] || row.signStatus }}</template>
+        </el-table-column>
         </el-table>
 
         <h4>关联协议（{{ relations.length }}）</h4>
@@ -186,7 +190,7 @@
         <div class="qr-grid">
           <div v-for="p in signResult.parties" :key="p.partyId" class="qr-card">
             <img :src="p.qr.dataUrl" alt="签署二维码" />
-            <div class="qr-card-name">{{ p.partyKey }}</div>
+            <div class="qr-card-name">{{ partySlotLabel(p.partyKey) }}</div>
             <div class="qr-card-name">{{ p.partyName }}</div>
             <div class="qr-card-status">{{ PARTY_STATUS_LABELS[p.signStatus] || p.signStatus }}</div>
           </div>
@@ -285,6 +289,7 @@ import {
   getContractRelations,
   getContracts,
   getTemplates,
+  partySlotLabel,
   renewContract,
   submitContract,
   terminateContract,

@@ -52,7 +52,7 @@
             @click="selectHole(idx)"
           >
             <span class="hole-page">P{{ h.pageNo }}</span>
-            <span class="hole-party">{{ h.partyKey }}</span>
+            <span class="hole-party">{{ partySlotLabel(h.partyKey) }}</span>
             <span class="hole-type">{{ h.holeType === 'signature' ? '签名' : '日期' }}</span>
             <el-button link type="danger" size="small" @click.stop="removeHole(idx)">删</el-button>
           </div>
@@ -101,7 +101,7 @@
           <el-form label-width="72px" size="small">
             <el-form-item label="槽位">
               <el-select v-model="holes[activeHole].partyKey" style="width: 100%" :disabled="detail.status !== 'draft'">
-                <el-option v-for="s in detail.partySlots" :key="s" :label="s" :value="s" />
+                <el-option v-for="s in detail.partySlots" :key="s" :label="partySlotLabel(s)" :value="s" />
               </el-select>
             </el-form-item>
             <el-form-item label="类型">
@@ -159,6 +159,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   fetchTemplatePdfBuffer,
   getTemplate,
+  partySlotLabel,
   publishTemplate,
   saveTemplateHoles,
   uploadTemplatePdf,

@@ -39,7 +39,7 @@
         <el-table-column prop="pageCount" label="页数" width="70" align="center" />
         <el-table-column label="槽位" min-width="160">
           <template #default="{ row }">
-            <el-tag v-for="s in row.partySlots" :key="s" size="small" class="slot-tag">{{ s }}</el-tag>
+            <el-tag v-for="s in row.partySlots" :key="s" size="small" class="slot-tag">{{ partySlotLabel(s) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="holeCount" label="孔位数" width="80" align="center" />
@@ -80,7 +80,7 @@
         </el-form-item>
         <el-form-item label="参与方槽位">
           <el-select v-model="form.partySlots" multiple style="width: 100%" placeholder="选择签署参与方">
-            <el-option v-for="opt in SLOT_OPTIONS" :key="opt" :label="opt" :value="opt" />
+            <el-option v-for="opt in SLOT_OPTIONS" :key="opt" :label="partySlotLabel(opt)" :value="opt" />
           </el-select>
           <div class="form-tip">槽位即签署方；同名参与方多个时选带序号的（如 tenant_1、tenant_2）。</div>
         </el-form-item>
@@ -104,6 +104,7 @@ import {
   disableTemplate,
   fetchTemplatePdfBuffer,
   getTemplates,
+  partySlotLabel,
   publishTemplate,
   type TemplateListItem,
 } from '@/api/econtract';
