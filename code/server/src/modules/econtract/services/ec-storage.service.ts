@@ -31,11 +31,29 @@ export class EcStorageService {
     return createHash('sha256').update(buf).digest('hex');
   }
 
+  /**
+   * MIME 兜底：部分浏览器/桌面环境对本地文件识别为 application/octet-stream 或空，
+   * 此时按扩展名推导，避免误判"文件类型不支持"（内容仍按白名单与魔数校验）。
+   */
+  private resolveMime(mimetype?: string, filename?: string): string {
+    const raw = String(mimetype || '').trim().toLowerCase();
+    const generic = !raw || raw === 'application/octet-stream' || raw === 'binary/octet-stream';
+    if (!generic) return raw;
+    const ext = String(filename || '').toLowerCase().split('.').pop() || '';
+    const byExt: Record<string, string> = {
+      pdf: 'application/pdf',
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+    };
+    return byExt[ext] || raw;
+  }
+
   /** 校验并落盘；返回 ec_file 记录。fileType 由调用方按 usage 白名单收敛。 */
   async save(usage: string, file: { buffer: Buffer; originalname?: string; mimetype?: string }): Promise<EcFile> {
     const rule = FILE_USAGE_RULES[usage];
     if (!rule) throw new BadRequestException(EC_ERRORS.FILE_TYPE_INVALID);
-    const mime = String(file.mimetype || '');
+    const mime = this.resolveMime(file.mimetype, file.originalname);
     if (!rule.mimes.includes(mime)) throw new BadRequestException(EC_ERRORS.FILE_TYPE_INVALID);
     const buf = file.buffer;
     if (!buf || buf.length === 0) throw new BadRequestException(EC_ERRORS.FILE_TYPE_INVALID);

@@ -74,7 +74,12 @@ export const deleteTemplate = (id: number) => del(`/econtract/templates/${id}`);
 
 export const uploadTemplatePdf = (id: number, file: File) => {
   const form = new FormData();
-  form.append('file', file);
+  // 部分浏览器对本地 PDF 的 type 为空或为 octet-stream，显式标注避免后端误判类型
+  const normalized =
+    file.type === 'application/pdf'
+      ? file
+      : new File([file], file.name, { type: 'application/pdf' });
+  form.append('file', normalized);
   return post<{ pdfFileHash: string; pageCount: number }>(
     `/econtract/templates/${id}/pdf`,
     form,
