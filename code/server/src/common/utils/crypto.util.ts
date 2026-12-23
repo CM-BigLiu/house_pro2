@@ -23,11 +23,20 @@ function getKey(): Buffer {
 }
 
 let resolvedKey: Buffer | undefined;
+let resolvedFallbackKey: Buffer | undefined;
 
 // 延迟解析：ConfigModule 加载 .env 晚于模块导入，若在导入期读取会拿不到密钥而退回开发兜底密钥。
 function getKeyOnce(): Buffer {
   if (!resolvedKey) resolvedKey = getKey();
   return resolvedKey;
+}
+
+// 历史数据可能是在未配置 FIELD_ENCRYPTION_KEY 时用开发兜底密钥加密的，解密时需要兼容。
+function getFallbackKey(): Buffer {
+  if (!resolvedFallbackKey) {
+    resolvedFallbackKey = scryptSync('house-pro-dev-key-please-change-in-production', 'salt', KEY_LENGTH);
+  }
+  return resolvedFallbackKey;
 }
 
 export function encryptField(plain: string | null | undefined): string | null | undefined {
@@ -49,15 +58,22 @@ export function decryptField(cipher: string | null | undefined): string | null |
   if (!isEncrypted(cipher)) return cipher;
 
   const raw = Buffer.from((cipher as string).slice(4), 'base64');
-  const salt = raw.subarray(0, SALT_LENGTH);
   const iv = raw.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH);
   const authTag = raw.subarray(SALT_LENGTH + IV_LENGTH, SALT_LENGTH + IV_LENGTH + AUTH_TAG_LENGTH);
   const encrypted = raw.subarray(SALT_LENGTH + IV_LENGTH + AUTH_TAG_LENGTH);
 
-  const decipher = createDecipheriv(ALGORITHM, getKeyOnce(), iv);
-  decipher.setAuthTag(authTag);
-  const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
-  return decrypted.toString('utf8');
+  for (const key of [getKeyOnce(), getFallbackKey()]) {
+    try {
+      const decipher = createDecipheriv(ALGORITHM, key, iv);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+      return decrypted.toString('utf8');
+    } catch {
+      // 尝试下一把密钥
+    }
+  }
+  console.warn('[Encryption] failed to decrypt field with configured keys, returning null');
+  return null;
 }
 
 export function isEncrypted(value: string | null | undefined): boolean {

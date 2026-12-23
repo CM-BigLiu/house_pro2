@@ -45,6 +45,7 @@ export class SeedService implements OnModuleInit {
       // 只初始化本次新增权限；不得在每次启动时恢复管理员已撤销的授权。
       const addedCodes = await this.seedPermissions();
       await this.ensureBuiltinRoleActionPermissions(addedCodes);
+      await this.ensureEcontractMenuGrants();
       return;
     }
     await this.seed();
@@ -93,9 +94,9 @@ export class SeedService implements OnModuleInit {
       { code: 'econtract:contract', name: '合同管理', type: 'menu', path: '/econtract/contract', module: 'econtract', sort: 1 },
       { code: 'econtract:template', name: '合同模板', type: 'menu', path: '/econtract/template', module: 'econtract', sort: 2 },
       { code: 'econtract:sign', name: '签署中心', type: 'menu', path: '/econtract/sign', module: 'econtract', sort: 3 },
-      { code: 'econtract:notification', name: '通知中心', type: 'menu', path: '/econtract/notifications', module: 'econtract', sort: 3.5 },
-      { code: 'econtract:stats', name: '签署统计', type: 'menu', path: '/econtract/stats', module: 'econtract', sort: 4 },
-      { code: 'econtract:config', name: '合同配置', type: 'menu', path: '/econtract/config', module: 'econtract', sort: 5, hidden: true },
+      { code: 'econtract:notification', name: '通知中心', type: 'menu', path: '/econtract/notifications', module: 'econtract', sort: 4 },
+      { code: 'econtract:stats', name: '签署统计', type: 'menu', path: '/econtract/stats', module: 'econtract', sort: 5 },
+      { code: 'econtract:config', name: '合同配置', type: 'menu', path: '/econtract/config', module: 'econtract', sort: 6, hidden: true },
     ];
     const actions = [
       { code: 'house:customer:appointment', name: '客户约看', type: 'action', module: 'house' },
@@ -309,6 +310,33 @@ export class SeedService implements OnModuleInit {
         (p) => (p.type === 'menu' && allowedMenus.has(p.code)) || (p.type === 'action' && allowedActions.has(p.code)),
       );
       const role = this.roleRepo.create({ ...cfg, permissions: rolePerms });
+      await this.roleRepo.save(role);
+    }
+  }
+
+  /**
+   * 电子合同模块上线前已创建的内置管理角色没有该模块授权：
+   * 缺少菜单权限时 /auth/menus 会过滤掉整个「电子合同」分组，
+   * 缺少操作权限时相关接口直接返回 403。
+   * 判定依据为是否已拥有合同列表权限；已配置过（或管理员按需调整过）的不重复补授。
+   */
+  private async ensureEcontractMenuGrants() {
+    const all = await this.permissionRepo.find();
+    const modulePermissions = all.filter(
+      (permission) => permission.code === 'econtract' || permission.code.startsWith('econtract:'),
+    );
+    if (!modulePermissions.length) return;
+    const probeCode = 'econtract:contract:list';
+    const roles = await this.roleRepo.find({
+      where: { code: In(['super_admin', 'company_admin']) },
+      relations: ['permissions'],
+    });
+    for (const role of roles) {
+      const owned = new Set((role.permissions || []).map((permission) => permission.code));
+      if (owned.has(probeCode)) continue;
+      const missing = modulePermissions.filter((permission) => !owned.has(permission.code));
+      if (!missing.length) continue;
+      role.permissions = [...(role.permissions || []), ...missing];
       await this.roleRepo.save(role);
     }
   }
