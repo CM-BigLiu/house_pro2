@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { Audit } from '../../../common/decorators/audit.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { SkipMasking } from '../../../common/decorators/skip-masking.decorator';
 import { ContractService } from '../services/contract.service';
 import {
   ApproveDto,
@@ -48,6 +49,29 @@ export class ContractController {
     // UTF-8 BOM：Excel 中文兼容（契约 2.3）
     res.setHeader('Content-Disposition', 'attachment; filename="econtracts.csv"');
     res.end(Buffer.concat([Buffer.from('\xEF\xBB\xBF', 'binary'), Buffer.from(csv, 'utf8')]));
+  }
+
+  @Get('prefill')
+  @RequirePermission('econtract:contract:add')
+  @SkipMasking()
+  @Audit('econtract', 'contract:prefill', { objectType: 'contract', objectIdPath: 'query.roomId', captureAfter: false })
+  prefill(@Query('roomId', ParseIntPipe) roomId: number, @CurrentUser() user: any) {
+    return this.contractService.getInstantiatePrefill(roomId, user);
+  }
+
+  @Get('rooms')
+  @RequirePermission('econtract:contract:add')
+  @Audit('econtract', 'contract:search-rooms', { objectType: 'rental_room', objectIdPath: 'query.keyword', captureAfter: false })
+  searchRooms(@Query('keyword') keyword: string, @CurrentUser() user: any) {
+    return this.contractService.searchRooms(keyword || '', user);
+  }
+
+  @Get('customers')
+  @RequirePermission('econtract:contract:add')
+  @SkipMasking()
+  @Audit('econtract', 'contract:search-customers', { objectType: 'customer', objectIdPath: 'query.keyword', captureAfter: false })
+  searchCustomers(@Query('keyword') keyword: string, @CurrentUser() user: any) {
+    return this.contractService.searchCustomers(keyword || '', user);
   }
 
   @Get()

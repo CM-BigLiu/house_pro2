@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
 import { EventsModule } from '../events/events.module';
+import { HouseModule } from '../house/house.module';
 import {
   EcContract,
   EcContractFile,
@@ -61,6 +62,7 @@ import { Store } from '../system/entities/store.entity';
     ]),
     ScheduleModule.forRoot(),
     EventsModule,
+    HouseModule,
   ],
   controllers: [
     EcFilesController,

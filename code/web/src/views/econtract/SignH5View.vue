@@ -76,25 +76,42 @@
         <span class="card-title">手写签名</span>
         <el-button link type="danger" :loading="declining" @click="onDecline">拒签</el-button>
       </div>
-      <div class="sign-tip">请在下方区域内横向书写签名，保证字迹清晰完整</div>
-      <canvas
-        ref="signCanvasRef"
-        class="sign-canvas"
-        width="640"
-        height="280"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="endDraw"
-        @pointerleave="endDraw"
-        @pointercancel="endDraw"
-        @touchstart.prevent
-        @touchmove.prevent
-      />
+      <div class="sign-tip">点击签名区进入全屏横屏手写；已写笔迹会保留在缩略图中</div>
+      <div class="sign-canvas-wrap" @click="openFullSign">
+        <canvas ref="signCanvasRef" class="sign-canvas sign-canvas--readonly" width="640" height="280" />
+        <span v-if="!hasDrawn" class="sign-placeholder">点击此处全屏手写签名</span>
+      </div>
       <div class="sign-actions">
         <el-button size="large" :disabled="submitting" @click="clearSign">清除重写</el-button>
+        <el-button size="large" :disabled="submitting" @click="openFullSign">全屏横屏签名</el-button>
         <el-button class="grow-btn" type="primary" size="large" :loading="submitting" @click="onSubmit">提交签署</el-button>
       </div>
     </div>
+
+    <Teleport to="body">
+      <div v-if="fullSignVisible" class="sign-overlay">
+        <div class="sign-overlay-bar">
+          <span>手写签名 · {{ rotation === 90 ? '横屏书写（已旋转）' : '横屏书写' }}</span>
+          <div class="sign-overlay-btns">
+            <el-button size="small" :disabled="submitting" @click="clearSign">清除重写</el-button>
+            <el-button size="small" type="primary" :disabled="submitting" @click="closeFullSign">完成</el-button>
+          </div>
+        </div>
+        <div class="sign-overlay-stage">
+          <canvas
+            ref="fullCanvasRef"
+            class="sign-full-canvas"
+            @pointerdown="onSignDown($event, true)"
+            @pointermove="onSignMove($event, true)"
+            @pointerup="endDraw"
+            @pointerleave="endDraw"
+            @pointercancel="endDraw"
+            @touchstart.prevent
+            @touchmove.prevent
+          />
+        </div>
+      </div>
+    </Teleport>
 
     <el-dialog
       v-model="consentVisible"
@@ -186,9 +203,16 @@ const hasDrawn = ref(false);
 const submitting = ref(false);
 const declining = ref(false);
 
+type SignPoint = { x: number; y: number };
+const strokes = ref<SignPoint[][]>([]);
+let activeStroke: SignPoint[] | null = null;
+
+const fullSignVisible = ref(false);
+const fullCanvasRef = ref<HTMLCanvasElement>();
+const rotation = ref(0);
+const fullCssSize = ref({ width: 0, height: 0 });
+
 let pdfDoc: any = null;
-let drawing = false;
-let lastPoint = { x: 0, y: 0 };
 
 const bizTypeLabel = computed(() => {
   const t = ctx.value?.bizType || '';
@@ -301,70 +325,163 @@ async function turnPage(delta: number) {
   await renderPdfPage(next);
 }
 
-function initSignCanvas() {
-  const canvas = signCanvasRef.value;
-  const c = canvas?.getContext('2d');
-  if (!canvas || !c) return;
+function paint(canvas: HTMLCanvasElement | undefined) {
+  if (!canvas) return;
+  const c = canvas.getContext('2d');
+  if (!c) return;
   c.fillStyle = '#ffffff';
   c.fillRect(0, 0, canvas.width, canvas.height);
   c.strokeStyle = '#303133';
-  c.lineWidth = 3;
+  c.lineWidth = Math.max(2, canvas.width * 0.005);
   c.lineCap = 'round';
   c.lineJoin = 'round';
+  for (const stroke of strokes.value) {
+    if (!stroke.length) continue;
+    if (stroke.length === 1) {
+      const p = stroke[0];
+      c.beginPath();
+      c.arc(p.x * canvas.width, p.y * canvas.height, Math.max(1.5, c.lineWidth / 2), 0, Math.PI * 2);
+      c.fillStyle = '#303133';
+      c.fill();
+      continue;
+    }
+    c.beginPath();
+    stroke.forEach((p, i) => {
+      const x = p.x * canvas.width;
+      const y = p.y * canvas.height;
+      if (i === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    });
+    c.stroke();
+  }
+}
+
+function initSignCanvas() {
+  paint(signCanvasRef.value);
 }
 
 function clearSign() {
-  const canvas = signCanvasRef.value;
-  const c = canvas?.getContext('2d');
-  if (!canvas || !c) return;
-  c.fillStyle = '#ffffff';
-  c.fillRect(0, 0, canvas.width, canvas.height);
+  strokes.value = [];
+  activeStroke = null;
   hasDrawn.value = false;
+  paint(signCanvasRef.value);
+  paint(fullCanvasRef.value);
 }
 
-function signPos(e: PointerEvent) {
-  const canvas = signCanvasRef.value!;
+function pointOf(canvas: HTMLCanvasElement, e: PointerEvent): SignPoint {
   const rect = canvas.getBoundingClientRect();
+  if (rotation.value === 90) {
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const w = fullCssSize.value.width || rect.height || 1;
+    const h = fullCssSize.value.height || rect.width || 1;
+    return { x: 0.5 + dy / w, y: 0.5 - dx / h };
+  }
   return {
-    x: ((e.clientX - rect.left) * canvas.width) / rect.width,
-    y: ((e.clientY - rect.top) * canvas.height) / rect.height,
+    x: (e.clientX - rect.left) / (rect.width || 1),
+    y: (e.clientY - rect.top) / (rect.height || 1),
   };
 }
 
-function onPointerDown(e: PointerEvent) {
-  const canvas = signCanvasRef.value;
-  const c = canvas?.getContext('2d');
-  if (!canvas || !c) return;
+function onSignDown(e: PointerEvent, full = false) {
+  const canvas = full ? fullCanvasRef.value : signCanvasRef.value;
+  if (!canvas) return;
   e.preventDefault();
-  drawing = true;
-  lastPoint = signPos(e);
+  const p = pointOf(canvas, e);
+  activeStroke = [{ x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) }];
+  strokes.value.push(activeStroke);
+  hasDrawn.value = true;
   try {
     canvas.setPointerCapture(e.pointerId);
   } catch {
     // 个别内核对无效 pointerId 的 capture 会抛错，捕获失败不影响绘制
   }
-  c.beginPath();
-  c.arc(lastPoint.x, lastPoint.y, 1.5, 0, Math.PI * 2);
-  c.fillStyle = '#303133';
-  c.fill();
-  hasDrawn.value = true;
+  paint(canvas);
 }
 
-function onPointerMove(e: PointerEvent) {
-  if (!drawing) return;
-  const c = signCanvasRef.value?.getContext('2d');
-  if (!c) return;
+function onSignMove(e: PointerEvent, full = false) {
+  if (!activeStroke) return;
+  const canvas = full ? fullCanvasRef.value : signCanvasRef.value;
+  if (!canvas) return;
   e.preventDefault();
-  const p = signPos(e);
-  c.beginPath();
-  c.moveTo(lastPoint.x, lastPoint.y);
-  c.lineTo(p.x, p.y);
-  c.stroke();
-  lastPoint = p;
+  const p = pointOf(canvas, e);
+  const last = activeStroke[activeStroke.length - 1];
+  if (Math.abs(p.x - last.x) < 0.0005 && Math.abs(p.y - last.y) < 0.0005) return;
+  activeStroke.push({ x: Math.min(1, Math.max(0, p.x)), y: Math.min(1, Math.max(0, p.y)) });
+  paint(canvas);
 }
 
 function endDraw() {
-  drawing = false;
+  activeStroke = null;
+}
+
+function lockScroll(lock: boolean) {
+  document.body.style.overflow = lock ? 'hidden' : '';
+}
+
+function sizeFullCanvas() {
+  const el = fullCanvasRef.value;
+  if (!el) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const cssW = rotation.value === 90 ? vh : vw;
+  const cssH = rotation.value === 90 ? vw : vh;
+  fullCssSize.value = { width: cssW, height: cssH };
+  el.width = Math.round(cssW * dpr);
+  el.height = Math.round(cssH * dpr);
+  el.style.width = `${cssW}px`;
+  el.style.height = `${cssH}px`;
+  el.style.transform = rotation.value === 90 ? 'rotate(90deg)' : '';
+  paint(el);
+}
+
+async function openFullSign() {
+  if (fullSignVisible.value) return;
+  fullSignVisible.value = true;
+  await nextTick();
+  rotation.value = window.matchMedia('(orientation: landscape)').matches ? 0 : 90;
+  sizeFullCanvas();
+  lockScroll(true);
+  const el = document.documentElement as HTMLElement & { requestFullscreen?: () => Promise<void> };
+  try {
+    await el.requestFullscreen?.();
+  } catch {
+    // 全屏不可用（iOS Safari / 非用户手势场景）时静默降级为覆盖层
+  }
+  try {
+    await (screen.orientation as any)?.lock?.('landscape');
+  } catch {
+    // iOS 不支持方向锁定，使用画布旋转降级
+  }
+}
+
+async function closeFullSign() {
+  try {
+    (screen.orientation as any)?.unlock?.();
+  } catch {
+    // noop
+  }
+  if (document.fullscreenElement) {
+    try {
+      await document.exitFullscreen();
+    } catch {
+      // noop
+    }
+  }
+  fullSignVisible.value = false;
+  rotation.value = 0;
+  lockScroll(false);
+  await nextTick();
+  paint(signCanvasRef.value);
+}
+
+function onViewportChange() {
+  if (!fullSignVisible.value) return;
+  rotation.value = window.matchMedia('(orientation: landscape)').matches ? 0 : 90;
+  nextTick(sizeFullCanvas);
 }
 
 async function onSubmit() {
@@ -374,6 +491,7 @@ async function onSubmit() {
   }
   const canvas = signCanvasRef.value;
   if (!canvas) return;
+  paint(canvas);
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob((b) => resolve(b), 'image/png');
   });
@@ -449,7 +567,15 @@ function onAgreeConsent() {
 
 onMounted(load);
 
+onMounted(() => {
+  window.addEventListener('orientationchange', onViewportChange);
+  window.addEventListener('resize', onViewportChange);
+});
+
 onBeforeUnmount(() => {
+  window.removeEventListener('orientationchange', onViewportChange);
+  window.removeEventListener('resize', onViewportChange);
+  lockScroll(false);
   pdfDoc?.destroy?.();
   pdfDoc = null;
 });
@@ -530,6 +656,13 @@ onBeforeUnmount(() => {
 
 .sign-head { display: flex; align-items: center; justify-content: space-between; }
 .sign-tip { margin: 8px 0 10px; font-size: 12px; color: #909399; }
+.sign-canvas-wrap { position: relative; cursor: pointer; }
+.sign-canvas-wrap:active { opacity: 0.85; }
+.sign-canvas--readonly { pointer-events: none; }
+.sign-placeholder {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 13px; color: #a8abb2; pointer-events: none;
+}
 .sign-canvas {
   display: block;
   width: 100%;
@@ -542,7 +675,44 @@ onBeforeUnmount(() => {
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-.sign-actions { margin-top: 12px; display: flex; gap: 12px; }
+.sign-actions { margin-top: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+.sign-actions :deep(.el-button) { margin-left: 0; }
+.sign-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+.sign-overlay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: #303133;
+  border-bottom: 1px solid #ebeef5;
+}
+.sign-overlay-btns { display: flex; gap: 8px; }
+.sign-overlay-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f7fa;
+  overflow: hidden;
+}
+.sign-full-canvas {
+  display: block;
+  background: #fff;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: center center;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.12);
+}
 .sign-actions :deep(.el-button) { height: 44px; font-size: 15px; }
 .grow-btn { flex: 1; }
 

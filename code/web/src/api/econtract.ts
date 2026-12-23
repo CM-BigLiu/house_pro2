@@ -297,6 +297,10 @@ export const createContract = (data: {
   customerPhone: string;
   idNo?: string;
   propertyId?: number;
+  roomId?: number;
+  dealId?: number;
+  customerId?: number;
+  saveCustomer?: boolean;
   amount?: string;
   deposit?: string;
   startDate?: string;
@@ -304,6 +308,50 @@ export const createContract = (data: {
   paymentMethod?: string;
   remark?: string;
 }) => post<{ id: number; contractNo: string; status: string }>('/econtract/contracts', data);
+
+export interface ContractPrefill {
+  room: { id: number; setId: number; roomNo: string; status: string; rentPrice?: number; depositAmount?: number } | null;
+  rentalSet: { id: number; code: string; address: string; bizType?: string } | null;
+  deal: { id: number; contractCode: string; amount?: number; deposit?: number; leaseStart?: string; leaseEnd?: string } | null;
+  customer: { id: number; name: string; mobile: string; idCardMasked?: string | null } | null;
+  suggested: {
+    title: string;
+    customerName: string;
+    customerPhone: string;
+    idNoMasked: string | null;
+    amount: string | null;
+    deposit: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    propertyId: number | null;
+    roomId: number | null;
+    dealId: number | null;
+    customerId: number | null;
+  };
+  sources: Record<string, string>;
+  conflicts: Array<{ field: string; preferred: string; fallback: string; message: string }>;
+  activeContracts: Array<{ id: number; contractNo: string; status: string; isDraft?: boolean; startDate?: string; endDate?: string }>;
+  propertyActiveContracts?: Array<{ id: number; contractNo: string; status: string; isDraft?: boolean }>;
+  canSaveCustomer: boolean;
+}
+
+export const getContractPrefill = (roomId: number) =>
+  get<ContractPrefill>('/econtract/contracts/prefill', { params: { roomId } });
+
+export const searchEcontractCustomers = (keyword: string) =>
+  get<{ list: Array<{ id: number; name: string; mobile: string }>; total: number }>(
+    '/econtract/contracts/customers',
+    { params: { keyword } },
+  );
+
+export const searchEcontractRooms = (keyword: string) =>
+  get<{
+    list: Array<{
+      roomId: number; setId: number; roomNo: string; address: string; status: string;
+      rentPrice?: number; depositAmount?: number; tenantName?: string;
+    }>;
+    total: number;
+  }>('/econtract/contracts/rooms', { params: { keyword } });
 
 export const updateContract = (id: number, data: Record<string, unknown>) =>
   put(`/econtract/contracts/${id}`, data);

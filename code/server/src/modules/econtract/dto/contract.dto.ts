@@ -58,6 +58,14 @@ export class CreateContractDto {
 
   @IsOptional()
   @IsInt()
+  customerId?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  saveCustomer?: boolean;
+
+  @IsOptional()
+  @IsInt()
   checkoutId?: number;
 
   @IsOptional()

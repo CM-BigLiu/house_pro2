@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { IsNull, Repository, In } from 'typeorm';
 import { Brackets } from 'typeorm';
 import { createHash } from 'node:crypto';
 import { CurrentUserPayload } from '../../../common/decorators/current-user.decorator';
@@ -27,6 +27,7 @@ import { ECONTRACT_BIZ_CODES, EC_ERRORS } from '../econtract.constants';
 import { EcStorageService } from './ec-storage.service';
 import { EvidenceService } from './evidence.service';
 import { NotificationService } from './notification.service';
+import { ContractPrefillService } from '../../house/services/contract-prefill.service';
 import { watermarkLines, withWatermark } from '../utils/pdf.util';
 import {
   assertDateRange,
@@ -66,6 +67,7 @@ export class ContractService {
     private readonly storage: EcStorageService,
     private readonly evidence: EvidenceService,
     private readonly notification?: NotificationService,
+    private readonly prefill?: ContractPrefillService,
   ) {}
 
   // ---------------------------------------------------------------- helpers
@@ -147,6 +149,95 @@ export class ContractService {
 
   // ---------------------------------------------------------------- 实例化（T-S2-01）
 
+  private static readonly ACTIVE_STATUSES = [
+    'draft',
+    'pending_approval',
+    'pending_sign',
+    'signing',
+    'effective',
+    'changing',
+  ];
+
+  /** 阻断口径：draft 不计入（允许反复起草），其余活跃态阻断同房间新建 */
+  private static readonly BLOCKING_STATUSES = [
+    'pending_approval',
+    'pending_sign',
+    'signing',
+    'effective',
+    'changing',
+  ];
+
+  /** 同房间活跃租约唯一（仅 lease 且非关联链；整租无 roomId 时按 propertyId） */
+  private async assertRoomExclusive(dto: {
+    bizType?: string;
+    roomId?: number;
+    propertyId?: number;
+    parentContractId?: number;
+  }) {
+    if (dto.bizType !== 'lease' || dto.parentContractId) return;
+    if (!dto.roomId && !dto.propertyId) return;
+    const where = dto.roomId
+      ? { roomId: dto.roomId }
+      : { propertyId: dto.propertyId, roomId: IsNull() };
+    const dup = await this.contractRepo.findOne({
+      where: { ...where, status: In(ContractService.BLOCKING_STATUSES) },
+      order: { id: 'DESC' },
+    });
+    if (!dup) return;
+    throw new BadRequestException(
+      `${EC_ERRORS.ROOM_OCCUPIED}：${dup.contractNo}（${dup.status}），请走续签或变更`,
+    );
+  }
+
+  /** 生成合同预填：房间/成交/客户聚合 + 该房间活跃合同（阻断提示） */
+  async getInstantiatePrefill(roomId: number, user: CurrentUserPayload) {
+    if (!this.prefill) throw new NotFoundException('预填服务不可用');
+    const base = await this.prefill.buildRentalPrefill(roomId, user);
+    const propertyId = (base.rentalSet?.id as number | undefined) ?? null;
+    // 阻断口径按房间（D5）：整租合同（room_id 为空）只作提示，不阻断分间房间
+    const active = await this.contractRepo.find({
+      where: { roomId, status: In(ContractService.ACTIVE_STATUSES) },
+      order: { id: 'DESC' },
+      take: 10,
+    });
+    const propertyActive = propertyId
+      ? await this.contractRepo.find({
+          where: { propertyId, roomId: IsNull(), status: In(ContractService.ACTIVE_STATUSES) },
+          order: { id: 'DESC' },
+          take: 10,
+        })
+      : [];
+    return {
+      ...base,
+      activeContracts: active.map((c) => ({
+        id: c.id,
+        contractNo: c.contractNo,
+        status: c.status,
+        isDraft: c.status === 'draft',
+        startDate: c.startDate,
+        endDate: c.endDate,
+      })),
+      propertyActiveContracts: propertyActive.map((c) => ({
+        id: c.id,
+        contractNo: c.contractNo,
+        status: c.status,
+        isDraft: c.status === 'draft',
+      })),
+    };
+  }
+
+  /** 身份补全：客户库检索（数据范围由 house 服务收敛） */
+  async searchCustomers(keyword: string, user: CurrentUserPayload) {
+    if (!this.prefill) return { list: [], total: 0 };
+    return this.prefill.searchCustomers(keyword, user);
+  }
+
+  /** 选房检索（电子合同操作员无需 house:rent） */
+  async searchRooms(keyword: string, user: CurrentUserPayload) {
+    if (!this.prefill) return { list: [], total: 0 };
+    return this.prefill.searchRooms(keyword, user);
+  }
+
   async create(dto: CreateContractDto, user: CurrentUserPayload, options?: { skipDuplicateCheck?: boolean }) {
     const tpl = await this.templateRepo.findOne({ where: { id: dto.templateId } });
     if (!tpl) throw new NotFoundException('模板不存在');
@@ -162,6 +253,18 @@ export class ContractService {
     }
 
     const bizType = dto.bizType ?? tpl.bizType;
+    await this.assertRoomExclusive({ bizType, roomId: dto.roomId, propertyId: dto.propertyId, parentContractId: dto.parentContractId });
+    let customerId = dto.customerId ?? null;
+    if (!customerId && dto.saveCustomer && this.prefill) {
+      try {
+        customerId = await this.prefill.ensureCustomer(
+          { name: dto.customerName, mobile: dto.customerPhone, idNo: dto.idNo },
+          user,
+        );
+      } catch {
+        customerId = null; // 客户落库失败不阻断合同创建
+      }
+    }
     const file = await this.storage.fileRecord(tpl.pdfFileId);
     const title =
       dto.title?.trim() || `${tpl.name}（${dto.customerName}）`;
@@ -179,6 +282,7 @@ export class ContractService {
           signStatus: 'not_sent',
           propertyId: dto.propertyId ?? null,
           roomId: dto.roomId ?? null,
+          customerId,
           dealId: dto.dealId ?? null,
           checkoutId: dto.checkoutId ?? null,
           parentContractId: dto.parentContractId ?? null,
@@ -218,7 +322,30 @@ export class ContractService {
       // 此处不按 parentContractId 自动建链（否则变更/解除协议会被误挂 renew）
       return c;
     });
-    await this.writeEvent(contract.id, 'create', user, { contractNo });
+    let prefillDetail: Record<string, unknown> = { sourceMode: 'manual' };
+    if (dto.roomId && this.prefill) {
+      try {
+        const pf = await this.prefill.buildRentalPrefill(dto.roomId, user);
+        prefillDetail = {
+          sourceMode: 'prefill',
+          prefillSources: pf.sources,
+          prefillConflicts: pf.conflicts,
+          roomId: dto.roomId,
+          dealId: pf.suggested.dealId,
+          prefillCustomerId: pf.suggested.customerId,
+        };
+      } catch {
+        prefillDetail = { sourceMode: 'prefill', roomId: dto.roomId };
+      }
+    }
+    await this.writeEvent(contract.id, 'create', user, {
+      contractNo,
+      roomId: dto.roomId ?? null,
+      dealId: dto.dealId ?? null,
+      customerId,
+      saveCustomer: Boolean(dto.saveCustomer),
+      ...prefillDetail,
+    });
     return { id: contract.id, contractNo: contract.contractNo, status: 'draft' };
   }
 

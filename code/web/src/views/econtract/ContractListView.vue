@@ -92,18 +92,104 @@
           <el-descriptions-item label="模板">{{ picked?.name }}（{{ picked?.code }}）</el-descriptions-item>
         </el-descriptions>
         <el-form label-width="90px">
-          <el-form-item label="客户姓名" required><el-input v-model="form.customerName" maxlength="100" /></el-form-item>
-          <el-form-item label="手机号" required><el-input v-model="form.customerPhone" maxlength="11" /></el-form-item>
-          <el-form-item label="月租金"><el-input v-model="form.amount" placeholder="如 3500.00" /></el-form-item>
-          <el-form-item label="押金"><el-input v-model="form.deposit" /></el-form-item>
+          <el-form-item label="关联房间">
+            <el-select
+              v-model="form.roomId"
+              filterable
+              remote
+              clearable
+              reserve-keyword
+              :remote-method="searchRooms"
+              :loading="roomLoading"
+              placeholder="搜索房源地址 / 房间号，选中自动带入"
+              style="width: 100%"
+              @change="onPickRoom"
+            >
+              <el-option
+                v-for="r in roomOptions"
+                :key="r.roomId"
+                :label="roomOptionLabel(r)"
+                :value="r.roomId"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="客户库">
+            <el-select
+              v-model="form.customerId"
+              filterable
+              remote
+              clearable
+              reserve-keyword
+              :remote-method="searchCustomers"
+              :loading="customerLoading"
+              placeholder="搜索客户姓名 / 手机号（可选，用于身份补全）"
+              style="width: 100%"
+              @change="onPickCustomer"
+            >
+              <el-option v-for="c in customerOptions" :key="c.id" :label="`${c.name} ${c.mobile}`" :value="c.id" />
+            </el-select>
+          </el-form-item>
+          <el-alert
+            v-if="blockedContracts.length"
+            type="error"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 12px"
+          >
+            <template #title>
+              该房间已有合同 {{ blockedContracts[0].contractNo }}（{{ STATUS_LABELS[blockedContracts[0].status] || blockedContracts[0].status }}），请走续签/变更/作废
+              <el-button link type="primary" @click="locateConflict(blockedContracts[0].contractNo)">查看冲突合同</el-button>
+            </template>
+          </el-alert>
+          <el-alert
+            v-if="draftContracts.length"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            :title="`该房间存在草稿合同 ${draftContracts[0].contractNo}，可继续起草（活跃合同才阻断）`"
+          />
+          <el-alert
+            v-if="prefill?.propertyActiveContracts?.length"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            :title="`该房源存在整租合同 ${prefill.propertyActiveContracts[0].contractNo}，分间出租不受影响`"
+          />
+          <el-alert
+            v-for="c in prefill?.conflicts || []"
+            :key="c.field"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            :title="c.message"
+          />
+          <el-form-item label="客户姓名" required><el-input v-model="form.customerName" maxlength="100" @input="dirty.customerName = true" /></el-form-item>
+          <el-form-item label="手机号" required><el-input v-model="form.customerPhone" maxlength="11" @input="dirty.customerPhone = true" /></el-form-item>
+          <el-form-item label="月租金"><el-input v-model="form.amount" placeholder="如 3500.00" @input="dirty.amount = true" /></el-form-item>
+          <el-form-item label="押金"><el-input v-model="form.deposit" @input="dirty.deposit = true" /></el-form-item>
           <el-form-item label="租期">
-            <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始" end-placeholder="结束" />
+            <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始" end-placeholder="结束" @change="dirty.range = true" />
+          </el-form-item>
+          <el-form-item v-if="prefill?.canSaveCustomer && !prefill?.customer" label="客户库">
+            <el-checkbox v-model="form.saveCustomer">同时保存到客户库</el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="prefill" label="数据来源">
+            <span class="prefill-source">
+              姓名：{{ sourceLabel('customerName', prefill.sources.customerName) }} ·
+              手机：{{ sourceLabel('customerPhone', prefill.sources.customerPhone) }} ·
+              月租：{{ sourceLabel('amount', prefill.sources.amount) }} ·
+              押金：{{ sourceLabel('deposit', prefill.sources.deposit) }} ·
+              租期：{{ sourceLabel('range', prefill.sources.startDate) }}
+            </span>
           </el-form-item>
         </el-form>
       </template>
       <template #footer>
         <el-button v-if="step === 1" @click="step = 0">上一步</el-button>
-        <el-button v-if="step === 1" type="primary" :loading="creating" @click="create">生成（草稿）</el-button>
+        <el-button v-if="step === 1" type="primary" :loading="creating" :disabled="blockedContracts.length > 0" @click="create">生成（草稿）</el-button>
       </template>
     </el-dialog>
 
@@ -286,9 +372,12 @@ import {
   fetchContractPdfBuffer,
   getContract,
   getContractEvents,
+  getContractPrefill,
   getContractRelations,
   getContracts,
   getTemplates,
+  searchEcontractCustomers,
+  searchEcontractRooms,
   partySlotLabel,
   renewContract,
   submitContract,
@@ -297,6 +386,7 @@ import {
   voidContract,
   type ContractDetail,
   type ContractListItem,
+  type ContractPrefill,
   type ContractRelation,
   type CreateSignTaskParty,
   type TemplateListItem,
@@ -313,7 +403,44 @@ const creating = ref(false);
 const step = ref(0);
 const publishedTemplates = ref<TemplateListItem[]>([]);
 const picked = ref<TemplateListItem | null>(null);
-const form = reactive({ customerName: '', customerPhone: '', amount: '', deposit: '' });
+const form = reactive({
+  customerName: '',
+  customerPhone: '',
+  amount: '',
+  deposit: '',
+  roomId: undefined as number | undefined,
+  propertyId: undefined as number | undefined,
+  dealId: undefined as number | undefined,
+  customerId: undefined as number | undefined,
+  saveCustomer: true,
+});
+const prefill = ref<ContractPrefill | null>(null);
+const roomOptions = ref<Array<{ roomId: number; setId: number; roomNo: string; address: string; status: string; rentPrice?: number; depositAmount?: number; tenantName?: string }>>([]);
+const customerOptions = ref<Array<{ id: number; name: string; mobile: string }>>([]);
+const roomLoading = ref(false);
+const customerLoading = ref(false);
+const activeContracts = computed(() => prefill.value?.activeContracts || []);
+const blockedContracts = computed(() => activeContracts.value.filter((c) => !c.isDraft));
+const draftContracts = computed(() => activeContracts.value.filter((c) => c.isDraft));
+const dirty = reactive<Record<string, boolean>>({});
+function sourceLabel(field: string, source?: string) {
+  if (dirty[field]) return '手动（已修改）';
+  if (!source || source === 'manual') return '手动';
+  return source;
+}
+function resetDirty() {
+  for (const key of Object.keys(dirty)) delete dirty[key];
+}
+function locateConflict(contractNo: string) {
+  createVisible.value = false;
+  query.keyword = contractNo;
+  load(1);
+}
+const ROOM_STATUS_LABELS: Record<string, string> = { rented: '已租', vacant: '空置', reserved: '已预订', renovating: '装修中' };
+function roomOptionLabel(r: { address: string; roomNo: string; status: string; tenantName?: string }) {
+  const who = r.tenantName || ROOM_STATUS_LABELS[r.status] || r.status;
+  return `${r.address} ${r.roomNo}（${who}）`;
+}
 const range = ref<[string, string] | null>(null);
 
 const detailVisible = ref(false);
@@ -346,6 +473,9 @@ async function openCreate() {
   step.value = 0;
   picked.value = null;
   form.customerName = ''; form.customerPhone = ''; form.amount = ''; form.deposit = '';
+  form.roomId = undefined; form.propertyId = undefined; form.dealId = undefined;
+  form.customerId = undefined; form.saveCustomer = true;
+  prefill.value = null; roomOptions.value = []; customerOptions.value = []; resetDirty();
   range.value = null;
   const res: any = await getTemplates({ pageSize: 100, status: 'published' });
   publishedTemplates.value = res.list;
@@ -356,7 +486,63 @@ function pickTemplate(row: TemplateListItem | null) {
   if (row) { picked.value = row; step.value = 1; }
 }
 
+async function searchRooms(keyword: string) {
+  roomLoading.value = true;
+  try {
+    const res = await searchEcontractRooms(keyword);
+    roomOptions.value = res.list;
+  } finally { roomLoading.value = false; }
+}
+
+async function searchCustomers(keyword: string) {
+  if (!keyword) { customerOptions.value = []; return; }
+  customerLoading.value = true;
+  try {
+    const res = await searchEcontractCustomers(keyword);
+    customerOptions.value = res.list;
+  } finally { customerLoading.value = false; }
+}
+
+function applyPrefill(pf: ContractPrefill) {
+  if (!dirty.customerName) form.customerName = pf.suggested.customerName || '';
+  if (!dirty.customerPhone) form.customerPhone = pf.suggested.customerPhone || '';
+  if (!dirty.amount) form.amount = pf.suggested.amount ?? '';
+  if (!dirty.deposit) form.deposit = pf.suggested.deposit ?? '';
+  if (!dirty.range) {
+    range.value = pf.suggested.startDate && pf.suggested.endDate
+      ? [pf.suggested.startDate, pf.suggested.endDate]
+      : null;
+  }
+  form.saveCustomer = Boolean(pf.canSaveCustomer && !pf.customer?.id);
+}
+
+async function onPickRoom(roomId?: number) {
+  prefill.value = null;
+  form.propertyId = undefined; form.dealId = undefined; form.customerId = undefined;
+  if (!roomId) return;
+  const pf = await getContractPrefill(roomId);
+  prefill.value = pf;
+  form.propertyId = pf.suggested.propertyId ?? undefined;
+  form.dealId = pf.suggested.dealId ?? undefined;
+  form.customerId = pf.suggested.customerId ?? undefined;
+  if (pf.customer && !customerOptions.value.some((c) => c.id === pf.customer!.id)) {
+    customerOptions.value = [{ id: pf.customer.id, name: pf.customer.name, mobile: pf.customer.mobile }, ...customerOptions.value];
+  }
+  applyPrefill(pf);
+}
+
+function onPickCustomer(customerId?: number) {
+  const hit = customerOptions.value.find((c) => c.id === customerId);
+  if (!hit) return;
+  form.customerId = hit.id;
+  form.customerName = hit.name;
+  form.customerPhone = hit.mobile;
+}
+
 async function create() {
+  if (blockedContracts.value.length) {
+    return ElMessage.error(`该房间已有活跃合同 ${blockedContracts.value[0].contractNo}，请走续签或变更`);
+  }
   if (!form.customerName.trim()) return ElMessage.warning('请输入客户姓名');
   if (!/^\d{11}$/.test(form.customerPhone)) return ElMessage.warning('请输入 11 位手机号');
   creating.value = true;
@@ -365,6 +551,11 @@ async function create() {
       templateId: picked.value!.id,
       customerName: form.customerName.trim(),
       customerPhone: form.customerPhone,
+      propertyId: form.propertyId,
+      roomId: form.roomId,
+      dealId: form.dealId,
+      customerId: form.customerId,
+      saveCustomer: form.saveCustomer || undefined,
       amount: form.amount || undefined,
       deposit: form.deposit || undefined,
       startDate: range.value?.[0],
@@ -631,6 +822,7 @@ onMounted(() => load(1));
 </script>
 
 <style scoped>
+.prefill-source { font-size: 12px; color: #909399; line-height: 1.5; }
 .page { padding: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
 .page-header h2 { margin: 0; font-size: 18px; }

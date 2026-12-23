@@ -38,6 +38,7 @@ import { PropertyManagementService } from './services/property-management.servic
 import { Deal } from './entities/deal.entity';
 import { SaleAppointment } from './entities/sale-appointment.entity';
 import { CustomerWorkflowService } from './services/customer-workflow.service';
+import { ContractPrefillService } from './services/contract-prefill.service';
 import { CustomerWorkflowController, DealsController } from './controllers/customer-workflow.controller';
 import { FinanceModule } from '../finance/finance.module';
 
@@ -54,7 +55,7 @@ import { FinanceModule } from '../finance/finance.module';
     ]),
   ],
   controllers: [CustomerWorkflowController, DealsController, PropertyManagementController, PropertyDetailController, CommunityController, CommunityAliasController, SaleController, RentalController, RentalAppointmentController, CustomerController, OperationLogController, PropertyController, CheckoutController, DepositController],
-  providers: [CustomerWorkflowService, PropertyManagementService, PropertyDetailService, CommunityService, SaleService, RentalService, RentalAppointmentService, CustomerService, OperationLogService, CheckoutService, DepositService],
-  exports: [CommunityService, SaleService, RentalService, RentalAppointmentService, CustomerService, OperationLogService, CheckoutService, DepositService],
+  providers: [CustomerWorkflowService, ContractPrefillService, PropertyManagementService, PropertyDetailService, CommunityService, SaleService, RentalService, RentalAppointmentService, CustomerService, OperationLogService, CheckoutService, DepositService],
+  exports: [CommunityService, SaleService, RentalService, RentalAppointmentService, CustomerService, OperationLogService, CheckoutService, DepositService, ContractPrefillService],
 })
 export class HouseModule {}
