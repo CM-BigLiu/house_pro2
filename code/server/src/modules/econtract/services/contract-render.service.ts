@@ -10,7 +10,10 @@ const FONT_CANDIDATES = [
   'C:/Windows/Fonts/simhei.ttf',
   'C:/Windows/Fonts/simsun.ttc',
   'C:/Windows/Fonts/msyh.ttc',
+  '/usr/share/fonts/wps-office/FZSSK.TTF',
+  '/usr/share/fonts/fonts-gb/GB_ST_GB18030.ttf',
   '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc',
+  '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
   '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
   '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
 ].filter((p): p is string => Boolean(p));
@@ -69,7 +72,13 @@ export class ContractRenderService {
     }
 
     const doc = await PDFDocument.load(templatePdf);
-    doc.registerFontkit(fontkit as any);
+    // TTC 集合（如 NotoSansCJK.ttc）需取首个字体，单个 TTF 直接使用
+    doc.registerFontkit({
+      create: (bytes: Uint8Array) => {
+        const font: any = (fontkit as any).create(bytes);
+        return font && Array.isArray(font.fonts) ? font.fonts[0] : font;
+      },
+    } as any);
     const font = await doc.embedFont(this.loadFontBytes(), { subset: true });
     const color = rgb(0, 0, 0);
 
