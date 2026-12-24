@@ -15,8 +15,8 @@
         <el-button @click="load(1)">查询</el-button>
         <div class="stats">共 {{ total }} 个任务</div>
       </div>
-      <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column prop="taskNo" label="任务号" width="240" />
+      <el-table :data="list" v-loading="loading" border stripe max-height="560">
+        <el-table-column prop="taskNo" label="任务号" min-width="210" show-overflow-tooltip />
         <el-table-column prop="contractId" label="合同ID" width="80" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
@@ -28,12 +28,24 @@
         <el-table-column label="模式" width="90">
           <template #default="{ row }">{{ row.signMode === 'parallel' ? '并行' : '顺序' }}</template>
         </el-table-column>
-        <el-table-column prop="expireAt" label="有效期至" width="180" />
-        <el-table-column prop="createdAt" label="发起时间" width="180" />
+        <el-table-column label="有效期至" width="190">
+          <template #default="{ row }">
+            <span :class="{ 'expired-text': expireText(row).expired }">{{ expireText(row).text }}</span>
+            <el-tag v-if="expireText(row).expired" size="small" type="danger" style="margin-left: 4px">已过期</el-tag>
+            <span v-else-if="expireText(row).days !== null" class="remain-text">
+              {{ expireText(row).days === 0 ? '不足 1 天' : `剩 ${expireText(row).days} 天` }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="发起时间" width="160">
+          <template #default="{ row }">{{ formatDate(row.createdAt, true) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">详情/二维码</el-button>
-            <el-button v-if="!['completed','declined','expired','revoked'].includes(row.status)" link type="warning" @click="revoke(row)">撤回</el-button>
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+            <el-button v-if="isFinalTask(row.status)" link type="primary" @click="restart(row)">重新发起</el-button>
+            <el-button v-if="row.status === 'completed'" link type="success" @click="downloadEvidence(row)">证据包</el-button>
+            <el-button v-if="!isFinalTask(row.status)" link type="warning" @click="revoke(row)">撤回</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -48,7 +60,13 @@
           <el-descriptions-item label="任务状态">{{ TASK_STATUS_LABELS[detail.status] }}</el-descriptions-item>
           <el-descriptions-item label="合同">{{ detail.contractNo }}</el-descriptions-item>
           <el-descriptions-item label="模式">{{ detail.signMode === 'parallel' ? '并行' : '顺序' }}</el-descriptions-item>
-          <el-descriptions-item label="有效期至">{{ detail.expireAt || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="有效期至">
+            <span :class="{ 'expired-text': expireText(detail).expired }">{{ expireText(detail).text }}</span>
+            <el-tag v-if="expireText(detail).expired" size="small" type="danger" style="margin-left: 4px">已过期</el-tag>
+            <span v-else-if="expireText(detail).days !== null" class="remain-text">
+              {{ expireText(detail).days === 0 ? '不足 1 天' : `剩 ${expireText(detail).days} 天` }}
+            </span>
+          </el-descriptions-item>
         </el-descriptions>
 
         <h4>参与方与签署进度</h4>
@@ -64,7 +82,7 @@
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="二维码" width="230">
+          <el-table-column v-if="!isTerminal" label="二维码" width="200">
             <template #default="{ row }">
               <el-button v-if="row.signStatus === 'pending' || row.signStatus === 'notified'" size="small" type="primary" plain
                 @click="showQr(row)">生成/刷新二维码</el-button>
@@ -75,6 +93,10 @@
 
         <div v-if="!isTerminal" style="margin-top: 12px">
           <el-button v-permission="'econtract:sign:remind'" size="small" @click="remindAll">催签（站内通知）</el-button>
+        </div>
+        <div v-if="detail && detail.status === 'completed'" style="margin-top: 12px">
+          <el-button v-permission="'econtract:sign:download'" size="small" type="success" plain
+            @click="downloadEvidence({ id: detail.id, taskNo: detail.taskNo })">下载证据包（ZIP）</el-button>
         </div>
       </template>
     </el-drawer>
@@ -92,10 +114,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { formatDate } from '@/utils/format';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   PARTY_STATUS_LABELS,
   TASK_STATUS_LABELS,
+  createSignTask,
+  fetchEvidenceBuffer,
   getSignTask,
   getSignTasks,
   partySlotLabel,
@@ -121,9 +146,46 @@ const qr = ref('');
 const qrParty = ref<SignTaskParty | null>(null);
 const qrTtl = ref(15);
 
-const isTerminal = computed(() =>
-  detail.value ? ['completed', 'declined', 'expired', 'revoked'].includes(detail.value.status) : true,
-);
+const FINAL_TASK_STATUS = ['completed', 'declined', 'expired', 'revoked', 'failed'];
+function isFinalTask(statusValue: string) {
+  return FINAL_TASK_STATUS.includes(statusValue);
+}
+const isTerminal = computed(() => (detail.value ? isFinalTask(detail.value.status) : true));
+
+function expireText(row: { expireAt?: string | null; status: string }) {
+  const iso = row.expireAt;
+  if (!iso) return { text: '-', expired: false, days: null as number | null };
+  const text = formatDate(iso, true);
+  if (isFinalTask(row.status)) return { text, expired: false, days: null };
+  const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+  if (!Number.isFinite(days)) return { text, expired: false, days: null };
+  if (days < 0) return { text, expired: true, days: 0 };
+  return { text, expired: false, days };
+}
+
+async function restart(row: SignTaskListItem) {
+  await ElMessageBox.confirm('将生成新的签署批次，原任务记录保留。是否继续？', '重新发起签署', { type: 'warning' });
+  const res: any = await createSignTask(row.contractId, {
+    signMode: row.signMode === 'parallel' ? 'parallel' : 'sequential',
+    expireDays: 7,
+  });
+  ElMessage.success(`已发起新一批签署：${res.taskNo}`);
+  await load(1);
+}
+
+async function downloadEvidence(row: { id: number; taskNo?: string }) {
+  try {
+    const buf = await fetchEvidenceBuffer(row.id);
+    const url = URL.createObjectURL(new Blob([buf], { type: 'application/zip' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `evidence-${row.taskNo || row.id}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch {
+    ElMessage.error('存证包尚未生成或不可用，请确认合同已完成签署');
+  }
+}
 const ttlText = computed(() => `${qrTtl.value} 分钟`);
 
 async function load(p = page.value) {
@@ -187,6 +249,8 @@ onMounted(() => load(1));
 </script>
 
 <style scoped>
+.expired-text { color: #f56c6c; }
+.remain-text { margin-left: 4px; font-size: 12px; color: #909399; }
 .page { padding: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
 .page-header h2 { margin: 0; font-size: 18px; }

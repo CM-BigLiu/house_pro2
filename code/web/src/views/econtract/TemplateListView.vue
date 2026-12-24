@@ -25,7 +25,7 @@
 
       <el-table :data="list" v-loading="loading" border stripe>
         <el-table-column prop="code" label="编号" width="130" />
-        <el-table-column prop="name" label="名称" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="name" label="名称" min-width="240" show-overflow-tooltip />
         <el-table-column label="业务类型" width="90">
           <template #default="{ row }">{{ BIZ_TYPE_LABELS[row.bizType] || row.bizType }}</template>
         </el-table-column>

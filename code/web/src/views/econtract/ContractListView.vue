@@ -30,38 +30,42 @@
         <div class="stats">共 {{ total }} 份合同</div>
       </div>
 
-      <el-table :data="list" v-loading="loading" border stripe>
-        <el-table-column prop="contractNo" label="合同编号" width="180" />
-        <el-table-column prop="title" label="名称" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="partyBName" label="客户" width="90" />
-        <el-table-column label="金额(元)" width="100" align="right">
+      <el-table :data="list" v-loading="loading" border stripe max-height="560">
+        <el-table-column prop="contractNo" label="合同编号" width="135" show-overflow-tooltip />
+        <el-table-column prop="title" label="名称" min-width="120" show-overflow-tooltip />
+        <el-table-column prop="partyBName" label="客户" width="75" show-overflow-tooltip />
+        <el-table-column label="金额(元)" width="90" align="right">
           <template #default="{ row }">{{ row.amount || '-' }}</template>
         </el-table-column>
-        <el-table-column label="租期" width="180">
-          <template #default="{ row }">{{ row.startDate || '-' }} ~ {{ row.endDate || '-' }}</template>
+        <el-table-column label="租期" width="145">
+          <template #default="{ row }">{{ leaseRangeText(row.startDate, row.endDate) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="90">
+        <el-table-column label="状态" width="105">
           <template #default="{ row }">
             <el-tag :type="STATUS_TAG_TYPES[row.status] || 'info'">{{ STATUS_LABELS[row.status] || row.status }}</el-tag>
+            <div v-if="row.daysToDue !== null" class="due-days" :style="dueStyle(row.daysToDue)">
+              {{ row.daysToDue > 0 ? `剩 ${row.daysToDue} 天` : '已到期' }}
+            </div>
           </template>
         </el-table-column>
-        <el-table-column label="剩余天数" width="90" align="center">
-          <template #default="{ row }">
-            <span v-if="row.daysToDue !== null" :style="dueStyle(row.daysToDue)">{{ row.daysToDue > 0 ? row.daysToDue : '已到期' }}</span>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">详情</el-button>
-            <el-button v-if="row.status === 'draft'" v-permission="'econtract:contract:submit'" link type="success" @click="submit(row)">提交</el-button>
-            <el-button v-if="row.status === 'pending_sign'" v-permission="'econtract:sign:create'" link type="primary" @click="startSign(row)">发起签署</el-button>
-            <el-button v-if="row.status === 'effective'" v-permission="'econtract:sign:verify'" link @click="verify(row)">验签</el-button>
-            <el-button v-if="['effective','expiring','expired'].includes(row.status)" v-permission="'econtract:contract:change'" link @click="renew(row)">续签</el-button>
-            <el-button v-if="row.status === 'effective'" v-permission="'econtract:contract:change'" link type="warning" @click="openChange(row)">发起变更</el-button>
-            <el-button v-if="row.status === 'effective'" v-permission="'econtract:contract:change'" link type="danger" @click="openTerminate(row)">提前解除</el-button>
-            <el-button v-if="row.status === 'changing'" v-permission="'econtract:contract:change'" link type="warning" @click="cancelChange(row)">撤销变更</el-button>
-            <el-button v-if="['draft','pending_sign'].includes(row.status)" v-permission="'econtract:contract:void'" link type="danger" @click="voidIt(row)">作废</el-button>
+            <el-dropdown trigger="click" class="more-actions" @command="(cmd: string) => handleMore(cmd, row)">
+              <el-button link type="primary">更多 ▾</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="row.status === 'draft'" command="submit" v-permission="'econtract:contract:submit'">提交</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status === 'pending_sign'" command="start-sign" v-permission="'econtract:sign:create'">发起签署</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status === 'effective'" command="verify" v-permission="'econtract:sign:verify'">验签</el-dropdown-item>
+                  <el-dropdown-item v-if="['effective','expiring','expired'].includes(row.status)" command="renew" v-permission="'econtract:contract:change'">续签</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status === 'effective'" command="change" v-permission="'econtract:contract:change'">发起变更</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status === 'effective'" command="terminate" v-permission="'econtract:contract:change'">提前解除</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status === 'changing'" command="cancel-change" v-permission="'econtract:contract:change'">撤销变更</el-dropdown-item>
+                  <el-dropdown-item v-if="['draft','pending_sign'].includes(row.status)" command="void" v-permission="'econtract:contract:void'">作废</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
@@ -221,9 +225,9 @@
             <el-tag :type="STATUS_TAG_TYPES[detail.status]">{{ STATUS_LABELS[detail.status] }}</el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="客户">{{ detail.partyBName }}</el-descriptions-item>
-          <el-descriptions-item label="金额">{{ detail.amount || '-' }} 元</el-descriptions-item>
-          <el-descriptions-item label="押金">{{ detail.deposit || '-' }} 元</el-descriptions-item>
-          <el-descriptions-item label="租期" :span="2">{{ detail.startDate || '-' }} ~ {{ detail.endDate || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="金额">{{ detail.amount ? `${detail.amount} 元` : '未约定' }}</el-descriptions-item>
+          <el-descriptions-item label="押金">{{ detail.deposit ? `${detail.deposit} 元` : '未约定' }}</el-descriptions-item>
+          <el-descriptions-item label="租期" :span="2">{{ leaseRangeText(detail.startDate, detail.endDate) }}</el-descriptions-item>
           <el-descriptions-item v-if="detail.parentContractNo" label="原合同">{{ detail.parentContractNo }}</el-descriptions-item>
         </el-descriptions>
 
@@ -257,7 +261,9 @@
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="建立时间" width="170" />
+          <el-table-column label="建立时间" width="170">
+            <template #default="{ row }">{{ formatDate(row.createdAt, true) }}</template>
+          </el-table-column>
         </el-table>
         <p v-else class="desc">暂无变更/解除/续签关联协议</p>
 
@@ -267,12 +273,81 @@
 
         <h4>操作记录（{{ events.length }}）</h4>
         <el-timeline>
-          <el-timeline-item v-for="e in events" :key="e.id" :timestamp="e.createdAt">
-            {{ e.action }} — {{ e.operatorName }}
+          <el-timeline-item v-for="e in events" :key="e.id" :timestamp="formatDate(e.createdAt, true)">
+            {{ actionLabel(e.action) }} — {{ e.operatorName }}
           </el-timeline-item>
         </el-timeline>
       </template>
     </el-drawer>
+
+    <el-dialog v-model="verifyVisible" title="合同验签结果" width="640px">
+      <div v-loading="verifyLoading">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="合同编号">{{ verifyData?.contractNo || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="验签时间">{{ formatDate(verifyData?.at, true) }}</el-descriptions-item>
+          <el-descriptions-item label="验签结论" :span="2">
+            <el-tag v-if="verifyData?.result === 'pass'" type="success">通过</el-tag>
+            <el-tag v-else-if="verifyData?.result === 'fail'" type="danger">失败</el-tag>
+            <el-tag v-else-if="verifyData?.result === 'error'" type="danger">校验异常</el-tag>
+            <el-tag v-else type="info">校验中</el-tag>
+            <span v-if="verifyData?.result === 'fail'" class="desc" style="margin-left: 8px">
+              存在不一致项，请勿使用该文件，并联系合同管理员复核
+            </span>
+          </el-descriptions-item>
+        </el-descriptions>
+        <el-table v-if="verifyData?.checks?.length" :data="verifyData.checks" size="small" border style="margin-top: 12px" max-height="320">
+          <el-table-column label="校验项" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.name }}</template>
+          </el-table-column>
+          <el-table-column label="结果" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.pass ? 'success' : 'danger'">{{ row.pass ? '通过' : '失败' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="期望值" min-width="160" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.expected || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="实际值" min-width="160" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.actual || '-' }}</template>
+          </el-table-column>
+        </el-table>
+        <p v-else class="desc" style="margin-top: 12px">{{ verifyLoading ? '正在校验…' : '暂无校验数据' }}</p>
+      </div>
+      <template #footer>
+        <el-button @click="verifyVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="verifyLoading" :disabled="!verifyTarget" @click="verifyTarget && verify(verifyTarget)">重新验签</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="renewVisible" title="续签" width="520px">
+      <p class="desc">
+        按原合同「{{ renewTarget?.contractNo }}」续签（原租期 {{ leaseRangeText(renewTarget?.startDate, renewTarget?.endDate) }}），
+        新租期须晚于原租期结束日。
+      </p>
+      <el-date-picker
+        v-model="renewRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        start-placeholder="新租期开始"
+        end-placeholder="新租期结束"
+        style="width: 100%"
+      />
+      <template #footer>
+        <el-button @click="renewVisible = false">取消</el-button>
+        <el-button type="primary" :loading="renewSubmitting" @click="confirmRenew">生成续签合同</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="previewVisible" :title="`合同预览（水印）${detail ? ' — ' + detail.contractNo : ''}`" width="82%" top="4vh" @closed="onPreviewClosed">
+      <div class="pdf-preview">
+        <iframe v-if="previewUrl" :src="previewUrl" title="合同预览" />
+      </div>
+      <p class="preview-tip">若预览区空白，请点击「下载 PDF」查看（部分浏览器需启用内置 PDF 阅读器）。</p>
+      <template #footer>
+        <el-button @click="previewVisible = false">关闭</el-button>
+        <el-button type="primary" @click="downloadPdf">下载 PDF</el-button>
+      </template>
+    </el-dialog>
     <!-- 发起签署：选择模式后生成二维码 -->
     <el-dialog v-model="signVisible" title="发起签署" width="640px">
       <el-form label-width="90px" v-if="!signResult">
@@ -311,8 +386,13 @@
 
     <!-- 发起变更：选补充协议模板 + 新要素 -->
     <el-dialog v-model="changeVisible" title="发起变更（生成补充协议）" width="560px">
-      <el-alert v-if="!supplementTemplates.length" type="warning" :closable="false" show-icon
-        title="请先上传补充协议模板并打孔" style="margin-bottom: 12px" />
+      <el-alert v-if="!supplementTemplates.length && !templatesLoading" type="warning" :closable="false" show-icon
+        style="margin-bottom: 12px">
+        <template #title>
+          暂无已发布的补充协议模板，请先在「合同模板」创建并发布
+          <el-button link type="primary" @click="router.push('/econtract/template')">去模板管理</el-button>
+        </template>
+      </el-alert>
       <el-form label-width="90px">
         <el-form-item label="协议模板" required>
           <el-select v-model="changeForm.templateId" placeholder="选择已发布的补充协议模板"
@@ -347,8 +427,13 @@
 
     <!-- 提前解除：选补充协议模板 + 解除要素 -->
     <el-dialog v-model="terminateVisible" title="提前解除（生成解除协议）" width="520px">
-      <el-alert v-if="!supplementTemplates.length" type="warning" :closable="false" show-icon
-        title="请先上传补充协议模板并打孔" style="margin-bottom: 12px" />
+      <el-alert v-if="!supplementTemplates.length && !templatesLoading" type="warning" :closable="false" show-icon
+        style="margin-bottom: 12px">
+        <template #title>
+          暂无已发布的补充协议模板，请先在「合同模板」创建并发布
+          <el-button link type="primary" @click="router.push('/econtract/template')">去模板管理</el-button>
+        </template>
+      </el-alert>
       <el-form label-width="90px">
         <el-form-item label="协议模板" required>
           <el-select v-model="terminateForm.templateId" placeholder="选择已发布的补充协议模板"
@@ -376,7 +461,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { formatDate } from '@/utils/format';
 import {
   BIZ_TYPE_LABELS,
   PARTY_STATUS_LABELS,
@@ -411,6 +498,7 @@ import {
   type TemplateListItem,
 } from '@/api/econtract';
 
+const router = useRouter();
 const loading = ref(false);
 const list = ref<ContractListItem[]>([]);
 const total = ref(0);
@@ -458,11 +546,59 @@ function sourceLabel(field: string, source?: string) {
 function resetDirty() {
   for (const key of Object.keys(dirty)) delete dirty[key];
 }
+function handleMore(cmd: string, row: ContractListItem) {
+  const actions: Record<string, (r: ContractListItem) => void> = {
+    submit,
+    'start-sign': startSign,
+    verify,
+    renew,
+    change: openChange,
+    terminate: openTerminate,
+    'cancel-change': cancelChange,
+    void: voidIt,
+  };
+  actions[cmd]?.(row);
+}
+
 function locateConflict(contractNo: string) {
   createVisible.value = false;
   query.keyword = contractNo;
   load(1);
 }
+const ACTION_LABELS: Record<string, string> = {
+  create: '创建合同',
+  'save-parties': '保存参与方',
+  submit: '提交签署',
+  approve: '审批通过',
+  effective: '合同生效',
+  renew: '续签',
+  void: '作废合同',
+  voided: '合同已作废',
+  update: '更新合同',
+  archive: '归档',
+  archived: '已归档',
+  pending: '待处理',
+  paper: '纸质签署',
+  'paper-sign-submit': '纸质签署提交',
+  'paper-sign-complete': '纸质签署完成',
+  'sign-start': '发起签署',
+  'sign-complete': '签署完成',
+  'sign-decline': '签署拒签',
+  'change-start': '发起变更',
+  'change-effective': '变更生效',
+  'terminate': '提前解除',
+};
+
+function actionLabel(action?: string) {
+  return (action && ACTION_LABELS[action]) || action || '-';
+}
+
+function leaseRangeText(start?: string | null, end?: string | null) {
+  if (!start && !end) return '未约定';
+  if (start && end) return `${start} ~ ${end}`;
+  return start ? `自 ${start} 起` : `至 ${end} 止`;
+}
+
 const ROOM_STATUS_LABELS: Record<string, string> = { rented: '已租', vacant: '空置', reserved: '已预订', renovating: '装修中' };
 function roomOptionLabel(r: { address: string; roomNo: string; status: string; tenantName?: string }) {
   const who = r.tenantName || ROOM_STATUS_LABELS[r.status] || r.status;
@@ -615,18 +751,59 @@ async function voidIt(row: ContractListItem) {
   await load();
 }
 
-async function renew(row: ContractListItem) {
-  const { value } = await ElMessageBox.prompt(
-    `按原合同「${row.contractNo}」续签，请输入新租期（YYYY-MM-DD~YYYY-MM-DD）：`,
-    '续签',
-    { inputValue: `${row.startDate || ''}~${row.endDate || ''}` },
-  ).catch(() => ({ value: null }) as never) as { value: string | null };
-  if (!value) return;
-  const [startDate, endDate] = value.split('~').map((s: string) => s.trim());
-  if (!startDate || !endDate) return ElMessage.warning('格式：开始日期~结束日期');
-  const res: any = await renewContract(row.id, { startDate, endDate });
-  ElMessage.success(`续签合同已生成：${res.contractNo}`);
-  await load(1);
+const renewVisible = ref(false);
+const renewTarget = ref<ContractListItem | null>(null);
+const renewRange = ref<[string, string] | null>(null);
+const renewSubmitting = ref(false);
+
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function renew(row: ContractListItem) {
+  renewTarget.value = row;
+  const today = todayStr();
+  let start = today;
+  if (row.endDate) {
+    const next = addDays(row.endDate, 1);
+    start = next > today ? next : today;
+  }
+  let lengthDays = 365;
+  if (row.startDate && row.endDate) {
+    const span = Math.round((Date.parse(row.endDate) - Date.parse(row.startDate)) / 86400000) + 1;
+    if (span > 0) lengthDays = span;
+  }
+  renewRange.value = [start, addDays(start, lengthDays - 1)];
+  renewVisible.value = true;
+}
+
+async function confirmRenew() {
+  const target = renewTarget.value;
+  if (!target) return;
+  const [startDate, endDate] = renewRange.value || [];
+  if (!startDate || !endDate) return ElMessage.warning('请选择新租期起止日期');
+  if (startDate >= endDate) return ElMessage.warning('结束日期必须晚于开始日期');
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (startDate < todayStr) return ElMessage.warning('新租期开始日期不能早于今天');
+  if (target.endDate && startDate <= target.endDate) return ElMessage.warning(`新租期开始日期须晚于原合同结束日期（${target.endDate}）`);
+  if (Date.parse(endDate) - Date.parse(startDate) > 365 * 20 * 86400000) return ElMessage.warning('单份租赁合同租期不得超过 20 年');
+  renewSubmitting.value = true;
+  try {
+    const res: any = await renewContract(target.id, { startDate, endDate });
+    ElMessage.success(`续签合同已生成：${res.contractNo}`);
+    renewVisible.value = false;
+    await load(1);
+  } finally {
+    renewSubmitting.value = false;
+  }
 }
 
 async function openDetail(row: ContractListItem) {
@@ -644,11 +821,28 @@ async function openDetail(row: ContractListItem) {
   relations.value = rel.list;
 }
 
+const previewVisible = ref(false);
+const previewUrl = ref('');
+
+function revokePreview() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = '';
+}
+
 async function previewPdf() {
   if (!detail.value) return;
-  const buf = await fetchContractPdfBuffer(detail.value.id);
-  const blob = new Blob([buf], { type: 'application/pdf' });
-  window.open(URL.createObjectURL(blob), '_blank');
+  try {
+    const buf = await fetchContractPdfBuffer(detail.value.id);
+    revokePreview();
+    previewUrl.value = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+    previewVisible.value = true;
+  } catch {
+    ElMessage.error('合同预览加载失败，请稍后重试或直接下载');
+  }
+}
+
+function onPreviewClosed() {
+  revokePreview();
 }
 
 async function downloadPdf() {
@@ -688,15 +882,35 @@ async function doStartSign() {
   }
 }
 
+const verifyVisible = ref(false);
+const verifyLoading = ref(false);
+const verifyTarget = ref<ContractListItem | null>(null);
+const verifyData = ref<{
+  contractNo: string;
+  result: string;
+  at: string;
+  checks: Array<{ name: string; pass: boolean; expected?: string; actual?: string }>;
+} | null>(null);
+
 async function verify(row: ContractListItem) {
-  const res: any = await verifyContract(row.id);
-  if (res.result === 'pass') {
-    ElMessage.success(`验签通过（${res.checks.length} 项校验全部一致）`);
-  } else {
-    const failed = (res.checks as Array<{ name: string; pass: boolean }>).filter((c) => !c.pass);
-    ElMessage.error(`验签失败：${failed.map((c) => c.name).join('、')}`);
+  verifyTarget.value = row;
+  verifyLoading.value = true;
+  verifyVisible.value = true;
+  verifyData.value = { contractNo: row.contractNo, result: 'running', at: new Date().toISOString(), checks: [] };
+  try {
+    const res: any = await verifyContract(row.id);
+    verifyData.value = {
+      contractNo: row.contractNo,
+      result: res.result,
+      at: new Date().toISOString(),
+      checks: res.checks || [],
+    };
+    await load();
+  } catch {
+    verifyData.value = { contractNo: row.contractNo, result: 'error', at: new Date().toISOString(), checks: [] };
+  } finally {
+    verifyLoading.value = false;
   }
-  await load();
 }
 
 // ===== 二期：发起变更 / 提前解除 / 撤销变更（契约 C-09）=====
@@ -853,6 +1067,11 @@ onMounted(() => load(1));
 </script>
 
 <style scoped>
+.more-actions { margin-left: 10px; }
+.due-days { margin-top: 2px; font-size: 12px; }
+.pdf-preview { height: 68vh; border: 1px solid #ebeef5; border-radius: 4px; overflow: hidden; }
+.pdf-preview iframe { width: 100%; height: 100%; border: 0; }
+.preview-tip { margin: 8px 0 0; font-size: 12px; color: #909399; }
 .prefill-source { font-size: 12px; color: #909399; line-height: 1.5; }
 .page { padding: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }

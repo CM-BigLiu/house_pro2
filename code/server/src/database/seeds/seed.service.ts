@@ -96,7 +96,7 @@ export class SeedService implements OnModuleInit {
       { code: 'econtract:sign', name: '签署中心', type: 'menu', path: '/econtract/sign', module: 'econtract', sort: 3 },
       { code: 'econtract:notification', name: '通知中心', type: 'menu', path: '/econtract/notifications', module: 'econtract', sort: 4 },
       { code: 'econtract:stats', name: '签署统计', type: 'menu', path: '/econtract/stats', module: 'econtract', sort: 5 },
-      { code: 'econtract:config', name: '合同配置', type: 'menu', path: '/econtract/config', module: 'econtract', sort: 6, hidden: true },
+      { code: 'econtract:config', name: '合同配置', type: 'menu', path: '/econtract/config', module: 'econtract', sort: 6, hidden: false },
     ];
     const actions = [
       { code: 'house:customer:appointment', name: '客户约看', type: 'action', module: 'house' },
@@ -371,8 +371,8 @@ export class SeedService implements OnModuleInit {
     grants.finance_clerk.push('finance:plan:modify', 'finance:arrears:modify');
     for (const roleCode of ['super_admin','company_admin','store_manager','finance_manager']) grants[roleCode].push('finance:export');
     for (const roleCode of ['super_admin','company_admin','store_manager','finance_manager']) grants[roleCode].push('finance:plan:modify', 'finance:income_cost:modify', 'finance:performance:modify', 'finance:accounting:modify', 'finance:arrears:modify');
-    // 电子合同二期新增入口：合同配置（econtract:config:edit）授予管理与超管角色
-    for (const roleCode of ['super_admin', 'company_admin']) grants[roleCode].push('econtract:config:edit');
+    // 电子合同二期新增入口：合同配置（查看 + 编辑）授予管理与超管角色
+    for (const roleCode of ['super_admin', 'company_admin']) grants[roleCode].push('econtract:config', 'econtract:config:edit');
     for (const roleCode of Object.keys(grants)) grants[roleCode].push('finance:deal');
     const codes = [...new Set(Object.values(grants).flat())];
     const permissions = await this.permissionRepo.find({ where: { code: In(codes) } });

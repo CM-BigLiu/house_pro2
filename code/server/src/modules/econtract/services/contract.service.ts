@@ -550,6 +550,19 @@ export class ContractService {
       );
     }
     assertDateRange(dto.startDate, dto.endDate);
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    if (dto.startDate < todayStr) {
+      throw new BadRequestException(`${EC_ERRORS.RENEW_RANGE_INVALID}：新租期开始日期不能早于今天（${todayStr}）`);
+    }
+    const originalEnd = c.endDate ? String(c.endDate).slice(0, 10) : null;
+    if (originalEnd && dto.startDate <= originalEnd) {
+      throw new BadRequestException(`${EC_ERRORS.RENEW_RANGE_OVERLAP}：新租期开始日期须晚于原合同结束日期（${originalEnd}）`);
+    }
+    const leaseDays = (Date.parse(dto.endDate) - Date.parse(dto.startDate)) / 86400000;
+    if (leaseDays > 365 * 20 + 5) {
+      throw new BadRequestException(`${EC_ERRORS.RENEW_RANGE_INVALID}：单份租赁合同租期不得超过 20 年，请调整结束日期`);
+    }
     const parties = await this.partyRepo.find({ where: { contractId: id } });
     const tenant = parties.find((p) => String(p.partyKey).startsWith('tenant'));
     const created = await this.create(

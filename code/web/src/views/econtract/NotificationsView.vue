@@ -19,34 +19,33 @@
       </div>
 
       <el-table :data="list" v-loading="loading" border stripe :row-class-name="rowClass">
-        <el-table-column label="类型" width="120">
+        <el-table-column label="类型" width="110">
           <template #default="{ row }">
             <el-tag size="small" :type="NOTIFICATION_TYPE_TAG[row.type] || 'info'">
               {{ NOTIFICATION_TYPE_LABELS[row.type] || row.type }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
+        <el-table-column label="标题" min-width="220" show-overflow-tooltip>
+          <template #default="{ row }">
+            <el-button v-if="row.link" link type="primary" class="title-link" @click="go(row)">{{ row.title }}</el-button>
+            <span v-else :class="{ 'unread-title': !row.readAt }">{{ row.title }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="内容" min-width="280" show-overflow-tooltip>
           <template #default="{ row }">{{ row.content || '-' }}</template>
         </el-table-column>
-        <el-table-column label="链接" width="80" align="center">
-          <template #default="{ row }">
-            <el-button v-if="row.link" link type="primary" @click="go(row)">查看</el-button>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="时间" width="150">
+        <el-table-column label="时间" width="140">
         <!-- D2 修复：ISO 原文改本地化 YYYY-MM-DD HH:mm -->
         <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
       </el-table-column>
-        <el-table-column label="状态" width="80" align="center">
+        <el-table-column label="状态" width="72" align="center">
           <template #default="{ row }">
             <el-tag v-if="!row.readAt" size="small" type="danger">未读</el-tag>
             <el-tag v-else size="small" type="info">已读</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" fixed="right">
+        <el-table-column label="操作" width="84" fixed="right">
           <template #default="{ row }">
             <el-button v-if="!row.readAt" link type="primary" @click="markRead(row)">标已读</el-button>
             <span v-else>-</span>
@@ -155,6 +154,10 @@ onMounted(() => load(1));
 </script>
 
 <style scoped>
+.unread-title { font-weight: 600; }
+.title-link { font-weight: 600; padding: 0; }
+:deep(.el-table .unread-row) { background: #f4f8ff; }
+:deep(.el-table .unread-row td) { background: #f4f8ff; }
 .page { padding: 16px; }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
 .page-header h2 { margin: 0; font-size: 18px; }

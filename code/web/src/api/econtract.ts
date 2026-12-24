@@ -414,6 +414,13 @@ export function fetchContractPdfBuffer(id: number, type = '', watermark = 1): Pr
     .then((res: any) => res as unknown as ArrayBuffer);
 }
 
+/** 存证包（ZIP）二进制 */
+export function fetchEvidenceBuffer(taskId: number): Promise<ArrayBuffer> {
+  return request
+    .get(`/econtract/sign-tasks/${taskId}/evidence`, { responseType: 'arraybuffer' })
+    .then((res: any) => res as unknown as ArrayBuffer);
+}
+
 export const BIZ_TYPE_LABELS: Record<string, string> = {
   lease: '租赁',
   sale: '买卖',

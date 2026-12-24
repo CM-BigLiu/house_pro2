@@ -307,6 +307,6 @@ export const asyncRoutes: RouteRecordRaw[] = [
     path: '/econtract/config',
     name: 'EcontractConfig',
     component: () => import('@/views/econtract/ConfigView.vue'),
-    meta: { title: '合同配置' },
+    meta: { title: '合同配置', permission: 'econtract:config' },
   },
 ];

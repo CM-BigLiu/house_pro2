@@ -271,6 +271,7 @@ export class AuthService {
           { id: 'sign', label: '签署中心', path: '/econtract/sign', permission: 'econtract:sign' },
           { id: 'notifications', label: '通知中心', path: '/econtract/notifications', permission: 'econtract:contract' },
           { id: 'stats', label: '签署统计', path: '/econtract/stats', permission: 'econtract:sign' },
+          { id: 'config', label: '合同配置', path: '/econtract/config', permission: 'econtract:config' },
         ],
       },
       {

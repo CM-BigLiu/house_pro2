@@ -83,7 +83,11 @@ export class NotificationService {
     if (query.unreadOnly === '1' || query.unreadOnly === true) {
       qb.andWhere('n.read_at IS NULL');
     }
-    qb.orderBy('n.id', 'DESC').skip((page - 1) * pageSize).take(pageSize);
+    // 未读优先、时间倒序（跨页一致，由数据库排序保证）
+    qb.addSelect('CASE WHEN n.readAt IS NULL THEN 0 ELSE 1 END', 'unread_rank')
+      .orderBy('unread_rank', 'ASC')
+      .addOrderBy('n.id', 'DESC')
+      .skip((page - 1) * pageSize).take(pageSize);
     const [list, total] = await qb.getManyAndCount();
     return { list, total, page, pageSize };
   }

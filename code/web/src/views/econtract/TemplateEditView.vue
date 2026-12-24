@@ -87,7 +87,10 @@
           <div v-if="detail.status !== 'draft'" class="readonly-mask">
             <div class="readonly-tip">
               {{ detail.status === 'published' ? '模板已发布，孔位配置已锁定（历史合同引用此版本）' : '模板已停用，孔位不可修改' }}
-              <br />如需调整，请先在列表页「复制」为新模板（草稿）后编辑
+              <br />如需调整，请复制为新模板（草稿）后编辑
+              <div style="margin-top: 10px">
+                <el-button size="small" type="primary" plain :loading="copying" @click.stop="copyToEdit">复制并编辑</el-button>
+              </div>
             </div>
           </div>
         </div>
@@ -97,6 +100,23 @@
       <!-- 右：属性面板 -->
       <div class="props">
         <div class="side-title">孔位属性</div>
+        <el-alert
+          v-if="detail && detail.status !== 'draft'"
+          type="info"
+          :closable="false"
+          show-icon
+          :title="detail.status === 'published' ? '模板已发布，孔位不可修改' : '模板已停用，孔位不可修改'"
+          style="margin-bottom: 10px"
+        />
+        <el-button
+          v-if="detail && detail.status !== 'draft'"
+          size="small"
+          type="primary"
+          plain
+          style="width: 100%; margin-bottom: 12px"
+          :loading="copying"
+          @click="copyToEdit"
+        >复制并编辑</el-button>
         <template v-if="activeHole !== null && holes[activeHole]">
           <el-form label-width="72px" size="small">
             <el-form-item label="槽位">
@@ -166,11 +186,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
+  copyTemplate,
   fetchTemplatePdfBuffer,
   getTemplate,
   partySlotLabel,
@@ -186,7 +207,20 @@ import {
 (pdfjsLib as any).GlobalWorkerOptions.workerSrc = workerUrl;
 
 const route = useRoute();
+const router = useRouter();
 const tplId = Number(route.params.id);
+const copying = ref(false);
+
+async function copyToEdit() {
+  copying.value = true;
+  try {
+    const res: any = await copyTemplate(tplId);
+    ElMessage.success(`已复制为 ${res.code}，可继续编辑孔位`);
+    await router.push(`/econtract/template/edit/${res.id}`);
+  } finally {
+    copying.value = false;
+  }
+}
 const SCALE = 1.2;
 
 const detail = ref<TemplateDetail | null>(null);
@@ -455,11 +489,14 @@ onBeforeUnmount(() => {
 .tpl-info { display: flex; align-items: center; }
 .actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .body { flex: 1; display: flex; gap: 12px; min-height: 0; }
-.side { width: 230px; flex-shrink: 0; overflow-y: auto; }
+.side { width: 300px; flex-shrink: 0; overflow-y: auto; }
 .side-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; color: #303133; }
 .pages { margin-bottom: 12px; }
 .hole-list { display: flex; flex-direction: column; gap: 4px; }
-.hole-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid #ebeef5; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.hole-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid #ebeef5; border-radius: 4px; cursor: pointer; font-size: 12px; min-width: 0; }
+.hole-item > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hole-item .hole-party { flex: 0 0 auto; max-width: 78px; }
+.hole-item .hole-type { flex: 1 1 auto; }
 .hole-item.active { border-color: #409eff; background: #ecf5ff; }
 .hole-item.other-page { opacity: 0.55; }
 .hole-page { color: #909399; }
