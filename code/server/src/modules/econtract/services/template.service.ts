@@ -13,6 +13,7 @@ import {
   EcSignHole,
   ECONTRACT_BIZ_CODES,
   EC_ERRORS,
+  EC_TEXT_FIELDS,
 } from '../econtract.constants';
 import { Employee } from '../../system/entities/employee.entity';
 import { EcStorageService } from './ec-storage.service';
@@ -184,6 +185,7 @@ export class TemplateService {
         id: h.id,
         partyKey: h.partyKey,
         holeType: h.holeType,
+        fieldKey: h.fieldKey,
         pageNo: h.pageNo,
         x: h.x,
         y: h.y,
@@ -252,6 +254,7 @@ export class TemplateService {
           templateId: id,
           partyKey: h.partyKey,
           holeType: h.holeType,
+          fieldKey: h.holeType === 'text' ? (h.fieldKey ?? null) : null,
           pageNo: h.pageNo,
           x: h.x,
           y: h.y,
@@ -336,6 +339,7 @@ export class TemplateService {
           templateId: created.id,
           partyKey: h.partyKey,
           holeType: h.holeType,
+          fieldKey: h.fieldKey,
           pageNo: h.pageNo,
           x: h.x,
           y: h.y,
@@ -385,6 +389,10 @@ export function validateHoles(
     if (h.pageNo > pageCount) errors.push(`${tag} 页码 ${h.pageNo} 超出总页数 ${pageCount}`);
     if (h.x < 0 || h.y < 0) errors.push(`${tag} 坐标不得为负`);
     if (h.width <= 0 || h.height <= 0) errors.push(`${tag} 宽高必须大于 0`);
+    if (h.holeType === 'text') {
+      if (!h.fieldKey) errors.push(`${tag} 文本字段未选择字段`);
+      else if (!EC_TEXT_FIELDS[h.fieldKey]) errors.push(`${tag} 文本字段 ${h.fieldKey} 不在字段词典内`);
+    }
     const key = `${h.partyKey}:${h.sort ?? i}`;
     if (seen.has(key)) errors.push(`${tag} 槽位内 sort 重复`);
     seen.add(key);

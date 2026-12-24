@@ -19,7 +19,7 @@ import {
 } from '../entities/contract.entity';
 import { EcContractEvent } from '../entities/sign.entity';
 import { EcVerifyLog } from '../entities/sign.entity';
-import { EcContractTemplate } from '../entities/template.entity';
+import { EcContractTemplate, EcFile, EcSignHole } from '../entities/template.entity';
 import { ApprovalRecord } from '../../system/entities/approval-record.entity';
 import { Employee } from '../../system/entities/employee.entity';
 import { Store } from '../../system/entities/store.entity';
@@ -28,6 +28,7 @@ import { EcStorageService } from './ec-storage.service';
 import { EvidenceService } from './evidence.service';
 import { NotificationService } from './notification.service';
 import { ContractPrefillService } from '../../house/services/contract-prefill.service';
+import { ContractRenderService } from './contract-render.service';
 import { watermarkLines, withWatermark } from '../utils/pdf.util';
 import {
   assertDateRange,
@@ -64,8 +65,10 @@ export class ContractService {
     @InjectRepository(Employee) private readonly employeeRepo: Repository<Employee>,
     @InjectRepository(Store) private readonly storeRepo: Repository<Store>,
     @InjectRepository(EcVerifyLog) private readonly verifyRepo: Repository<EcVerifyLog>,
+    @InjectRepository(EcSignHole) private readonly holeRepo: Repository<EcSignHole>,
     private readonly storage: EcStorageService,
     private readonly evidence: EvidenceService,
+    private readonly render: ContractRenderService,
     private readonly notification?: NotificationService,
     private readonly prefill?: ContractPrefillService,
   ) {}
@@ -254,11 +257,33 @@ export class ContractService {
 
     const bizType = dto.bizType ?? tpl.bizType;
     await this.assertRoomExclusive({ bizType, roomId: dto.roomId, propertyId: dto.propertyId, parentContractId: dto.parentContractId });
+
+    // 客户信息完整性：生成合同前必须补齐姓名/手机号/证件号码（续签等内部调用不重复阻断）
+    let idNo = String(dto.idNo ?? '').trim();
+    if (!idNo && dto.customerId && this.prefill) {
+      try {
+        idNo = (await this.prefill.getCustomerIdCard(dto.customerId)) ?? '';
+      } catch {
+        // 客户库读取失败按缺失处理
+      }
+    }
+    if (!options?.skipDuplicateCheck) {
+      const missing: string[] = [];
+      if (!String(dto.customerName ?? '').trim()) missing.push('客户姓名');
+      if (!String(dto.customerPhone ?? '').trim()) missing.push('手机号');
+      if (!idNo) missing.push('证件号码');
+      if (missing.length) {
+        throw new BadRequestException(
+          `${EC_ERRORS.CONTRACT_INFO_INCOMPLETE}：请补充 ${missing.join('、')} 后再生成合同`,
+        );
+      }
+    }
+
     let customerId = dto.customerId ?? null;
     if (!customerId && dto.saveCustomer && this.prefill) {
       try {
         customerId = await this.prefill.ensureCustomer(
-          { name: dto.customerName, mobile: dto.customerPhone, idNo: dto.idNo },
+          { name: dto.customerName, mobile: dto.customerPhone, idNo: idNo || undefined },
           user,
         );
       } catch {
@@ -270,6 +295,18 @@ export class ContractService {
       dto.title?.trim() || `${tpl.name}（${dto.customerName}）`;
 
     const contractNo = await this.nextContractNo(bizType);
+    const rendered = await this.renderInstanceFile(tpl.id, tpl.pdfFileId, {
+      contractNo,
+      customerName: dto.customerName,
+      customerPhone: dto.customerPhone,
+      idNo,
+      amount: dto.amount ?? null,
+      deposit: dto.deposit ?? null,
+      startDate: dto.startDate ?? null,
+      endDate: dto.endDate ?? null,
+      roomId: dto.roomId ?? null,
+      user,
+    });
     const contract = await this.contractRepo.manager.transaction(async (manager) => {
       const c = await manager.save(
         manager.create(EcContract, {
@@ -299,12 +336,12 @@ export class ContractService {
           createdBy: user.employeeId,
         }),
       );
-      // 复制模板 PDF 为实例文件（hash 与模板一致）
+      // 按模板文本字段渲染实例文件；模板未配置文本字段时退回复制模板底稿
       await manager.insert(EcContractFile, {
         contractId: c.id,
         fileType: 'instance',
-        fileId: tpl.pdfFileId!,
-        fileHash: file?.hash ?? '',
+        fileId: rendered?.fileId ?? tpl.pdfFileId!,
+        fileHash: rendered?.fileHash ?? file?.hash ?? '',
       });
       // 按模板槽位初始化参与方：tenant 槽位带出客户信息，其余待草稿期补录
       const parties = tpl.partySlots.map((slot, idx) => ({
@@ -347,6 +384,64 @@ export class ContractService {
       ...prefillDetail,
     });
     return { id: contract.id, contractNo: contract.contractNo, status: 'draft' };
+  }
+
+  /** 渲染合同实例 PDF：模板存在文本字段孔位时按坐标填空，返回生成的文件登记 */
+  private async renderInstanceFile(
+    templateId: number,
+    templatePdfFileId: number,
+    input: {
+      contractNo: string;
+      customerName: string;
+      customerPhone: string;
+      idNo: string;
+      amount: string | null;
+      deposit: string | null;
+      startDate: string | null;
+      endDate: string | null;
+      roomId: number | null;
+      user: CurrentUserPayload;
+    },
+  ): Promise<{ fileId: number; fileHash: string } | null> {
+    const holes = await this.holeRepo.find({ where: { templateId, holeType: 'text' } });
+    if (!holes.some((h) => h.fieldKey)) return null;
+    const { buffer: tplBuf } = await this.storage.load(templatePdfFileId);
+    let values: Record<string, string>;
+    if (this.prefill) {
+      values = await this.prefill.buildTextValues({
+        roomId: input.roomId,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        idNo: input.idNo,
+        amount: input.amount,
+        deposit: input.deposit,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        contractNo: input.contractNo,
+        user: input.user,
+      });
+    } else {
+      values = {
+        contractNo: input.contractNo,
+        partyBName: input.customerName ?? '',
+        partyBPhone: input.customerPhone ?? '',
+        partyBIdNo: input.idNo ?? '',
+        monthlyRent: input.amount ?? '',
+        deposit: input.deposit ?? '',
+        leaseStart: input.startDate ?? '',
+        leaseEnd: input.endDate ?? '',
+        signDate: new Date().toISOString().slice(0, 10),
+      };
+    }
+    const { buffer, filled } = await this.render.renderText(tplBuf, holes, values);
+    if (!filled) return null;
+    const saved = await this.storage.registerBuffer(
+      'contract_instance',
+      buffer,
+      `${input.contractNo}.pdf`,
+      input.user.employeeId,
+    );
+    return { fileId: saved.id, fileHash: saved.hash };
   }
 
   private deriveContractType(bizType: string): string {
@@ -455,12 +550,15 @@ export class ContractService {
       );
     }
     assertDateRange(dto.startDate, dto.endDate);
+    const parties = await this.partyRepo.find({ where: { contractId: id } });
+    const tenant = parties.find((p) => String(p.partyKey).startsWith('tenant'));
     const created = await this.create(
       {
         templateId: dto.templateId ?? c.templateId,
         title: `${c.title}（续签）`,
-        customerName: dto.customerName ?? c.partyBName ?? '客户',
-        customerPhone: dto.customerPhone ?? '13800000000',
+        customerName: dto.customerName ?? c.partyBName ?? tenant?.partyName ?? '客户',
+        customerPhone: dto.customerPhone ?? tenant?.phone ?? '13800000000',
+        idNo: tenant?.idNo ?? undefined,
         propertyId: c.propertyId ?? undefined,
         roomId: c.roomId ?? undefined,
         parentContractId: c.id,

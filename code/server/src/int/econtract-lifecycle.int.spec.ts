@@ -27,6 +27,7 @@ import { Store } from '../modules/system/entities/store.entity';
 import { City } from '../modules/system/entities/city.entity';
 import { EcStorageService } from '../modules/econtract/services/ec-storage.service';
 import { EvidenceService } from '../modules/econtract/services/evidence.service';
+import { ContractRenderService } from '../modules/econtract/services/contract-render.service';
 import { TemplateService } from '../modules/econtract/services/template.service';
 import { ContractService } from '../modules/econtract/services/contract.service';
 import { NotificationService } from '../modules/econtract/services/notification.service';
@@ -112,8 +113,10 @@ describe('电子合同 一期收尾 PostgreSQL 集成', () => {
       { query: async (sql: string, params?: unknown[]) => runner.query(sql, params as never[]) } as never,
       { query: async (sql: string, params?: unknown[]) => runner.query(sql, params as never[]) } as never,
       m.getRepository(EcVerifyLog),
+      m.getRepository(EcSignHole),
       storage,
       evidence,
+      new ContractRenderService(),
       null,
     );
     notificationService = new NotificationService(

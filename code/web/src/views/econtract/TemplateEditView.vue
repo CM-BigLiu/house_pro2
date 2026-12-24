@@ -53,7 +53,7 @@
           >
             <span class="hole-page">P{{ h.pageNo }}</span>
             <span class="hole-party">{{ partySlotLabel(h.partyKey) }}</span>
-            <span class="hole-type">{{ h.holeType === 'signature' ? '签名' : '日期' }}</span>
+            <span class="hole-type">{{ holeTypeLabel(h) }}</span>
             <el-button link type="danger" size="small" @click.stop="removeHole(idx)">删</el-button>
           </div>
           <el-empty v-if="!holes.length" description="在 PDF 页面上拖拽即可打孔" :image-size="60" />
@@ -80,7 +80,7 @@
             :style="holeBoxStyle(h)"
             @mousedown.stop="onHoleMouseDown(idx, $event)"
           >
-            <span class="hole-label">{{ h.label || (h.holeType === 'signature' ? '签名区' : '日期区') }}</span>
+            <span class="hole-label">{{ holeLabel(h) }}</span>
           </div>
           <div v-if="dragRect" class="hole-box dragging" :style="dragStyle" />
           <!-- 非 draft 禁用遮罩：发布/停用后孔位锁定，给出明确提示而非静默无反应 -->
@@ -108,7 +108,21 @@
               <el-radio-group v-model="holes[activeHole].holeType" :disabled="detail.status !== 'draft'">
                 <el-radio value="signature">签名</el-radio>
                 <el-radio value="date">日期</el-radio>
+                <el-radio value="text">文本字段</el-radio>
               </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="holes[activeHole].holeType === 'text'" label="字段" required>
+              <el-select
+                v-model="holes[activeHole].fieldKey"
+                placeholder="选择要填充的字段"
+                filterable
+                style="width: 100%"
+                :disabled="detail.status !== 'draft'"
+                @change="dirty = true"
+              >
+                <el-option v-for="f in TEXT_FIELD_OPTIONS" :key="f.key" :label="f.label" :value="f.key" />
+              </el-select>
+              <div class="pos-cap">生成合同时按此框坐标写入字段值（合同编号由系统自动生成后填充）</div>
             </el-form-item>
             <el-form-item label="必签">
               <el-switch v-model="holes[activeHole].required" :disabled="detail.status !== 'draft'" />
@@ -162,6 +176,8 @@ import {
   partySlotLabel,
   publishTemplate,
   saveTemplateHoles,
+  textFieldLabel,
+  TEXT_FIELD_OPTIONS,
   uploadTemplatePdf,
   type TemplateDetail,
   type TemplateHole,
@@ -337,6 +353,19 @@ function removeHole(idx: number) {
   dirty.value = true;
 }
 
+function holeTypeLabel(h: TemplateHole) {
+  if (h.holeType === 'signature') return '签名';
+  if (h.holeType === 'date') return '日期';
+  return `文本: ${textFieldLabel(h.fieldKey)}`;
+}
+
+function holeLabel(h: TemplateHole) {
+  if (h.label) return h.label;
+  if (h.holeType === 'signature') return '签名区';
+  if (h.holeType === 'date') return '日期区';
+  return textFieldLabel(h.fieldKey);
+}
+
 function holeBoxStyle(h: TemplateHole) {
   return {
     left: `${pdfPtToCss(h.x)}px`,
@@ -394,6 +423,8 @@ async function onPublish() {
     (s) => s !== 'self_company' && !holes.value.some((h) => h.partyKey === s && h.holeType === 'signature' && h.required !== false),
   );
   if (missing.length) return ElMessage.warning(`槽位 ${missing.join('、')} 缺少必签签名孔，无法发布`);
+  const noField = holes.value.find((h) => h.holeType === 'text' && !h.fieldKey);
+  if (noField) return ElMessage.warning('存在未选择字段的文本字段孔位，请补充后再发布');
   await ElMessageBox.confirm('发布后不可再修改孔位，确认发布？', '发布确认', { type: 'warning' }).catch(() => null as never);
   await publishTemplate(tplId, '发布');
   ElMessage.success('模板已发布');

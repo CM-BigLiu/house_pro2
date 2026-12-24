@@ -6,7 +6,9 @@ import request from '@/utils/request';
 export interface TemplateHole {
   id?: number;
   partyKey: string;
-  holeType: 'signature' | 'date';
+  holeType: 'signature' | 'date' | 'text';
+  /** holeType=text 时的字段键（见 TEXT_FIELD_OPTIONS） */
+  fieldKey?: string | null;
   pageNo: number;
   x: number;
   y: number;
@@ -15,6 +17,34 @@ export interface TemplateHole {
   required?: boolean;
   label?: string;
   sort?: number;
+}
+
+/** 模板文本字段词典（与后端 EC_TEXT_FIELDS 一致）：生成合同时按坐标写入对应值 */
+export const TEXT_FIELD_OPTIONS: Array<{ key: string; label: string }> = [
+  { key: 'contractNo', label: '合同编号' },
+  { key: 'partyAName', label: '甲方（出租方）姓名/名称' },
+  { key: 'partyAIdNo', label: '甲方证件号/统一社会信用代码' },
+  { key: 'partyAPhone', label: '甲方联系电话' },
+  { key: 'partyBName', label: '乙方（承租方）姓名' },
+  { key: 'partyBIdNo', label: '乙方证件号码' },
+  { key: 'partyBPhone', label: '乙方联系电话' },
+  { key: 'propertyAddress', label: '房屋坐落' },
+  { key: 'propertyArea', label: '建筑面积（㎡）' },
+  { key: 'propertyLayout', label: '户型（X室X厅）' },
+  { key: 'propertyUsage', label: '房屋用途' },
+  { key: 'leaseStart', label: '租赁起始日' },
+  { key: 'leaseEnd', label: '租赁结束日' },
+  { key: 'leaseStartCn', label: '租赁起始日（中文，如 2026年12月24日）' },
+  { key: 'leaseEndCn', label: '租赁结束日（中文，如 2026年12月24日）' },
+  { key: 'leaseMonths', label: '租赁月数' },
+  { key: 'monthlyRent', label: '月租金（元）' },
+  { key: 'deposit', label: '押金（元）' },
+  { key: 'signDate', label: '签署日期' },
+];
+
+export function textFieldLabel(key?: string | null): string {
+  if (!key) return '文本字段';
+  return TEXT_FIELD_OPTIONS.find((f) => f.key === key)?.label || key;
 }
 
 export interface TemplateListItem {
@@ -314,10 +344,15 @@ export interface ContractPrefill {
   rentalSet: { id: number; code: string; address: string; bizType?: string } | null;
   deal: { id: number; contractCode: string; amount?: number; deposit?: number; leaseStart?: string; leaseEnd?: string } | null;
   customer: { id: number; name: string; mobile: string; idCardMasked?: string | null } | null;
+  /** 客户证件号原文（缺失时要求补齐） */
+  idNo: string | null;
+  /** 缺失的客户必填项中文标签 */
+  missingFields?: string[];
   suggested: {
     title: string;
     customerName: string;
     customerPhone: string;
+    idNo?: string | null;
     idNoMasked: string | null;
     amount: string | null;
     deposit: string | null;

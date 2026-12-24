@@ -72,7 +72,7 @@ export class SaveHoleDto {
   partyKey!: string;
 
   @IsString()
-  @IsIn(['signature', 'date'])
+  @IsIn(['signature', 'date', 'text'])
   holeType!: string;
 
   @IsInt()
@@ -102,6 +102,12 @@ export class SaveHoleDto {
   @IsString()
   @MaxLength(100)
   label?: string;
+
+  /** holeType=text 时的字段键（见 EC_TEXT_FIELDS） */
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  fieldKey?: string;
 
   @IsOptional()
   @IsInt()

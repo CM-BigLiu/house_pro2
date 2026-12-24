@@ -14,10 +14,15 @@ export interface ContractPrefillResult {
   rentalSet: Record<string, unknown> | null;
   deal: Record<string, unknown> | null;
   customer: Record<string, unknown> | null;
+  /** 客户证件号原文（生成合同填空用；缺失时前端要求补齐） */
+  idNo: string | null;
+  /** 缺失的客户必填项中文标签（姓名/手机号/证件号码） */
+  missingFields: string[];
   suggested: {
     title: string;
     customerName: string;
     customerPhone: string;
+    idNo: string | null;
     idNoMasked: string | null;
     amount: string | null;
     deposit: string | null;
@@ -146,8 +151,14 @@ export class ContractPrefillService {
 
     const customerName = identityPick('customerName', customer?.name, deal?.customerName, room.tenantName, '客户姓名');
     const customerPhone = identityPick('customerPhone', customer?.mobile, deal?.customerPhone, room.tenantPhone, '手机号');
-    const idNoMasked =
-      ContractPrefillService.maskIdNo(customer?.idCard) ?? ContractPrefillService.maskIdNo(room.tenantIdCard);
+    const idNoRaw = (customer?.idCard || room.tenantIdCard || '').trim();
+    const idNo = idNoRaw || null;
+    sources.idNo = idNo ? (customer?.idCard ? '客户库' : '房间') : 'manual';
+    const idNoMasked = ContractPrefillService.maskIdNo(idNo);
+    const missingFields: string[] = [];
+    if (!customerName) missingFields.push('客户姓名');
+    if (!customerPhone) missingFields.push('手机号');
+    if (!idNo) missingFields.push('证件号码');
 
     const amount = ContractPrefillService.money(deal?.amount) ?? ContractPrefillService.money(room.rentPrice)
       ?? ContractPrefillService.money(set.bizType === 'entire' ? set.rent : null);
@@ -191,10 +202,13 @@ export class ContractPrefillService {
       customer: customer
         ? { id: customer.id, name: customer.name, mobile: customer.mobile, idCardMasked: ContractPrefillService.maskIdNo(customer.idCard) }
         : null,
+      idNo,
+      missingFields,
       suggested: {
         title,
         customerName,
         customerPhone,
+        idNo,
         idNoMasked,
         amount,
         deposit,
@@ -290,5 +304,91 @@ export class ContractPrefillService {
       }),
     );
     return created.id;
+  }
+
+  /** 客户库证件号（生成合同时缺省补全用） */
+  async getCustomerIdCard(customerId: number): Promise<string | null> {
+    const c = await this.customerRepo.findOne({ where: { id: customerId } });
+    const id = (c?.idCard || '').trim();
+    return id || null;
+  }
+
+  /**
+   * 合同文本字段取值（供 PDF 精确填空）：
+   * 客户/金额/租期优先取本次表单，房屋与出租方信息取房间 → 房源，未取到返回空串。
+   */
+  async buildTextValues(input: {
+    roomId?: number | null;
+    customerName?: string | null;
+    customerPhone?: string | null;
+    idNo?: string | null;
+    amount?: string | null;
+    deposit?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    contractNo?: string | null;
+    user?: CurrentUserPayload;
+  }): Promise<Record<string, string>> {
+    let room: RentalRoom | null = null;
+    let set: RentalSet | null = null;
+    if (input.roomId) {
+      room = await this.roomRepo.findOne({ where: { id: input.roomId } });
+      if (room) {
+        try {
+          set = input.user
+            ? await this.findScopedSet(room.setId, input.user)
+            : await this.setRepo.findOne({ where: { id: room.setId } });
+        } catch {
+          set = await this.setRepo.findOne({ where: { id: room.setId } });
+        }
+      }
+    }
+    const money = (v: unknown) => ContractPrefillService.money(v) ?? '';
+    const addressParts = [set?.address, set?.building, set?.unit, room?.roomNo || set?.roomNo].filter(Boolean);
+    const amount = input.amount ?? room?.rentPrice ?? set?.rent ?? null;
+    const deposit = input.deposit ?? room?.depositAmount ?? set?.deposit ?? null;
+    const startDate = ContractPrefillService.date(input.startDate ?? room?.leaseStart ?? null);
+    const endDate = ContractPrefillService.date(input.endDate ?? room?.leaseEnd ?? null);
+    let leaseMonths = '';
+    if (startDate && endDate) {
+      const s = new Date(startDate).getTime();
+      const e = new Date(endDate).getTime();
+      if (Number.isFinite(s) && Number.isFinite(e) && e >= s) {
+        leaseMonths = String(Math.max(1, Math.round((e - s) / (1000 * 60 * 60 * 24 * 30))));
+      }
+    }
+    const usageMap: Record<string, string> = { 住宅: '住宅', 商业: '商业', 办公: '办公', residential: '住宅', commercial: '办公' };
+    const usage = usageMap[set?.propertyType ?? ''] || '住宅';
+    const toCnDate = (iso: string | null | undefined) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+      return m ? `${Number(m[1])}年${Number(m[2])}月${Number(m[3])}日` : '';
+    };
+
+    return {
+      contractNo: input.contractNo ?? '',
+      partyBName: (input.customerName ?? '').trim(),
+      partyBIdNo: (input.idNo ?? '').trim(),
+      partyBPhone: (input.customerPhone ?? '').trim(),
+      partyAName: (set?.landlordName ?? '').trim(),
+      partyAIdNo: (set?.landlordIdCard ?? '').trim(),
+      partyAPhone: (set?.landlordPhone ?? '').trim(),
+      propertyAddress: addressParts.join(' '),
+      propertyArea:
+        set?.buildingArea != null
+          ? String(set.buildingArea)
+          : room?.interiorArea != null
+            ? String(room.interiorArea)
+            : '',
+      propertyLayout: (set?.layout ?? room?.roomType ?? '').trim(),
+      propertyUsage: usage,
+      leaseStart: startDate ?? '',
+      leaseEnd: endDate ?? '',
+      leaseStartCn: toCnDate(startDate),
+      leaseEndCn: toCnDate(endDate),
+      leaseMonths,
+      monthlyRent: money(amount),
+      deposit: money(deposit),
+      signDate: new Date().toISOString().slice(0, 10),
+    };
   }
 }

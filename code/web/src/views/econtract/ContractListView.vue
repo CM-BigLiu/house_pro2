@@ -166,8 +166,19 @@
             style="margin-bottom: 8px"
             :title="c.message"
           />
-          <el-form-item label="客户姓名" required><el-input v-model="form.customerName" maxlength="100" @input="dirty.customerName = true" /></el-form-item>
-          <el-form-item label="手机号" required><el-input v-model="form.customerPhone" maxlength="11" @input="dirty.customerPhone = true" /></el-form-item>
+          <el-alert
+            v-if="missingCustomerFields.length"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            :title="`客户信息不全，生成合同前请补充：${missingCustomerFields.join('、')}`"
+          />
+          <el-form-item label="客户姓名" required><el-input v-model="form.customerName" maxlength="100" placeholder="请输入客户姓名" @input="dirty.customerName = true" /></el-form-item>
+          <el-form-item label="手机号" required><el-input v-model="form.customerPhone" maxlength="11" placeholder="11 位手机号" @input="dirty.customerPhone = true" /></el-form-item>
+          <el-form-item label="证件号码" required>
+            <el-input v-model="form.idNo" maxlength="18" placeholder="18 位身份证号（用于合同填空）" @input="dirty.idNo = true" />
+          </el-form-item>
           <el-form-item label="月租金"><el-input v-model="form.amount" placeholder="如 3500.00" @input="dirty.amount = true" /></el-form-item>
           <el-form-item label="押金"><el-input v-model="form.deposit" @input="dirty.deposit = true" /></el-form-item>
           <el-form-item label="租期">
@@ -406,6 +417,7 @@ const picked = ref<TemplateListItem | null>(null);
 const form = reactive({
   customerName: '',
   customerPhone: '',
+  idNo: '',
   amount: '',
   deposit: '',
   roomId: undefined as number | undefined,
@@ -423,6 +435,13 @@ const activeContracts = computed(() => prefill.value?.activeContracts || []);
 const blockedContracts = computed(() => activeContracts.value.filter((c) => !c.isDraft));
 const draftContracts = computed(() => activeContracts.value.filter((c) => c.isDraft));
 const dirty = reactive<Record<string, boolean>>({});
+const missingCustomerFields = computed(() => {
+  const miss: string[] = [];
+  if (!form.customerName.trim()) miss.push('客户姓名');
+  if (!form.customerPhone.trim()) miss.push('手机号');
+  if (!form.idNo.trim()) miss.push('证件号码');
+  return miss;
+});
 function sourceLabel(field: string, source?: string) {
   if (dirty[field]) return '手动（已修改）';
   if (!source || source === 'manual') return '手动';
@@ -472,7 +491,7 @@ async function load(page = query.page) {
 async function openCreate() {
   step.value = 0;
   picked.value = null;
-  form.customerName = ''; form.customerPhone = ''; form.amount = ''; form.deposit = '';
+  form.customerName = ''; form.customerPhone = ''; form.idNo = ''; form.amount = ''; form.deposit = '';
   form.roomId = undefined; form.propertyId = undefined; form.dealId = undefined;
   form.customerId = undefined; form.saveCustomer = true;
   prefill.value = null; roomOptions.value = []; customerOptions.value = []; resetDirty();
@@ -506,6 +525,7 @@ async function searchCustomers(keyword: string) {
 function applyPrefill(pf: ContractPrefill) {
   if (!dirty.customerName) form.customerName = pf.suggested.customerName || '';
   if (!dirty.customerPhone) form.customerPhone = pf.suggested.customerPhone || '';
+  if (!dirty.idNo) form.idNo = pf.suggested.idNo || '';
   if (!dirty.amount) form.amount = pf.suggested.amount ?? '';
   if (!dirty.deposit) form.deposit = pf.suggested.deposit ?? '';
   if (!dirty.range) {
@@ -545,12 +565,15 @@ async function create() {
   }
   if (!form.customerName.trim()) return ElMessage.warning('请输入客户姓名');
   if (!/^\d{11}$/.test(form.customerPhone)) return ElMessage.warning('请输入 11 位手机号');
+  if (!form.idNo.trim()) return ElMessage.warning('客户信息不全，请补充证件号码后再生成合同');
+  if (!/^\d{17}[\dXx]$/.test(form.idNo.trim())) return ElMessage.warning('请输入 18 位身份证号');
   creating.value = true;
   try {
     const res: any = await createContract({
       templateId: picked.value!.id,
       customerName: form.customerName.trim(),
       customerPhone: form.customerPhone,
+      idNo: form.idNo.trim(),
       propertyId: form.propertyId,
       roomId: form.roomId,
       dealId: form.dealId,

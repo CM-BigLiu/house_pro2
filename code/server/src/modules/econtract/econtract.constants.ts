@@ -74,7 +74,31 @@ export const EC_ERRORS = {
   SIGNATURE_MISSING: '[EC_SIGNATURE_MISSING] 缺少签名图片',
   SIGN_TASK_EXPIRED: '[EC_SIGN_TASK_EXPIRED] 签署任务已过期',
   EXPORT_TOO_LARGE: '[EC_EXPORT_TOO_LARGE] 导出超限，请收窄筛选条件',
+  CONTRACT_INFO_INCOMPLETE: '[EC_CONTRACT_INFO_INCOMPLETE] 客户信息不完整',
 } as const;
+
+/** 模板文本字段词典：holeType=text 的孔位绑定 field_key，生成合同时按坐标写入对应值 */
+export const EC_TEXT_FIELDS: Record<string, string> = {
+  contractNo: '合同编号',
+  partyBName: '乙方（承租方）姓名',
+  partyBIdNo: '乙方证件号码',
+  partyBPhone: '乙方联系电话',
+  partyAName: '甲方（出租方）姓名/名称',
+  partyAIdNo: '甲方证件号/统一社会信用代码',
+  partyAPhone: '甲方联系电话',
+  propertyAddress: '房屋坐落',
+  propertyArea: '建筑面积（㎡）',
+  propertyLayout: '户型（X室X厅）',
+  propertyUsage: '房屋用途',
+  leaseStart: '租赁起始日',
+  leaseEnd: '租赁结束日',
+  leaseStartCn: '租赁起始日（中文，如 2026年12月24日）',
+  leaseEndCn: '租赁结束日（中文，如 2026年12月24日）',
+  leaseMonths: '租赁月数',
+  monthlyRent: '月租金（元）',
+  deposit: '押金（元）',
+  signDate: '签署日期',
+};
 
 /** 签署告知文案（P6 默认占位；T0 法务口径后替换） */
 export const DEFAULT_DISCLAIMER =

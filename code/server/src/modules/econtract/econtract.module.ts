@@ -33,6 +33,7 @@ import { EvidenceService } from './services/evidence.service';
 import { SignService } from './services/sign.service';
 import { NotificationService } from './services/notification.service';
 import { EcontractConfigService } from './services/econtract-config.service';
+import { ContractRenderService } from './services/contract-render.service';
 import { ApprovalRecord } from '../system/entities/approval-record.entity';
 import { Config } from '../system/entities/config.entity';
 import { Employee } from '../system/entities/employee.entity';
@@ -82,6 +83,7 @@ import { Store } from '../system/entities/store.entity';
     SignService,
     NotificationService,
     EcontractConfigService,
+    ContractRenderService,
   ],
   exports: [EcStorageService, TemplateService, ContractService, EvidenceService, SignService],
 })

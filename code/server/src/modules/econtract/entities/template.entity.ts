@@ -60,8 +60,10 @@ export class EcSignHole {
   template: EcContractTemplate;
   /** 槽位：tenant_1 / landlord_1 / self_company */
   @Column({ name: 'party_key', length: 50 }) partyKey: string;
-  /** signature | date */
+  /** signature | date | text */
   @Column({ name: 'hole_type', length: 20 }) holeType: string;
+  /** 文本字段键（holeType=text 时使用），见 EC_TEXT_FIELDS */
+  @Column({ name: 'field_key', length: 50, nullable: true }) fieldKey: string | null;
   @Column({ name: 'page_no', type: 'int' }) pageNo: number;
   @Column({ type: 'int' }) x: number;
   @Column({ type: 'int' }) y: number;
