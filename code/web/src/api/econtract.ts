@@ -341,7 +341,7 @@ export const createContract = (data: {
 
 export interface ContractPrefill {
   room: { id: number; setId: number; roomNo: string; status: string; rentPrice?: number; depositAmount?: number } | null;
-  rentalSet: { id: number; code: string; address: string; bizType?: string } | null;
+  rentalSet: { id: number; code: string; address: string; bizType?: string; landlordName?: string | null; landlordPhone?: string | null } | null;
   deal: { id: number; contractCode: string; amount?: number; deposit?: number; leaseStart?: string; leaseEnd?: string } | null;
   customer: { id: number; name: string; mobile: string; idCardMasked?: string | null } | null;
   /** 客户证件号原文（缺失时要求补齐） */

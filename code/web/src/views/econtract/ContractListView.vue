@@ -150,6 +150,14 @@
             :title="`该房间存在草稿合同 ${draftContracts[0].contractNo}，可继续起草（活跃合同才阻断）`"
           />
           <el-alert
+            v-if="prefill && !prefill.rentalSet?.landlordName"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-bottom: 8px"
+            title="该房源未维护房东信息，合同甲方栏将留空；请到 房屋管理 → 房源编辑 补充房东姓名/电话/证件"
+          />
+          <el-alert
             v-if="prefill?.propertyActiveContracts?.length"
             type="info"
             :closable="false"

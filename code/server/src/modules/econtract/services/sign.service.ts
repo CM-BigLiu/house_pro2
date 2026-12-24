@@ -241,8 +241,9 @@ export class SignService {
     const contract = await this.contractRepo.findOne({ where: { id: task.contractId } });
     if (!contract) throw new NotFoundException('合同不存在');
     const holes = await this.holeRepo.find({ where: { templateId: contract.templateId } });
+    // 文本字段孔位（holeType=text）仅用于生成时填空，不下发给签署页
     const mine = holes
-      .filter((h) => h.partyKey === party.partyKey)
+      .filter((h) => h.partyKey === party.partyKey && h.holeType !== 'text')
       .sort((a, b) => a.sort - b.sort);
     return {
       contractNo: contract.contractNo,
@@ -339,10 +340,11 @@ export class SignService {
             width: w,
             height: hh,
           });
-        } else {
+        } else if (h.holeType === 'date') {
           const size = 10;
           page.drawText(stamp, { x: h.x, y: h.y + h.height / 2 - size / 2, size, font });
         }
+        // holeType=text 为模板文本字段（生成时已填充），签署阶段不改写
       }
       const outBuf = Buffer.from(await doc.save());
 

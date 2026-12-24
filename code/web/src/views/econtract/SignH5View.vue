@@ -52,7 +52,7 @@
           <div class="pdf-stage">
             <canvas ref="pdfCanvasRef" class="pdf-canvas" />
             <div
-              v-for="(h, i) in ctx?.holes || []"
+              v-for="(h, i) in visibleHoles"
               v-show="h.pageNo === pdfPage"
               :key="i"
               class="hole-box"
@@ -155,7 +155,7 @@ interface SignHole {
   width: number;
   height: number;
   label?: string;
-  holeType: 'signature' | 'date';
+  holeType: 'signature' | 'date' | 'text';
 }
 
 interface SignContext {
@@ -213,6 +213,8 @@ const rotation = ref(0);
 const fullCssSize = ref({ width: 0, height: 0 });
 
 let pdfDoc: any = null;
+
+const visibleHoles = computed(() => (ctx.value?.holes || []).filter((h) => h.holeType !== 'text'));
 
 const bizTypeLabel = computed(() => {
   const t = ctx.value?.bizType || '';

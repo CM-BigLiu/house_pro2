@@ -83,6 +83,21 @@ export class TemplateService {
 
   async update(id: number, dto: UpdateTemplateDto, operatorId: number) {
     const tpl = await this.getOrThrow(id);
+    if (tpl.status !== 'draft') {
+      // 已发布/停用模板仅允许修改展示信息（名称/分类/描述），槽位结构不可改
+      if (dto.partySlots !== undefined) throw new GoneException(EC_ERRORS.TEMPLATE_STATUS_INVALID);
+      if (dto.name && dto.name !== tpl.name) {
+        const dup = await this.templateRepo.findOne({ where: { name: dto.name, bizType: tpl.bizType } });
+        if (dup && dup.id !== id) throw new BadRequestException(`模板名称已存在：${dto.name}`);
+      }
+      await this.templateRepo.update(id, {
+        ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+      });
+      void operatorId;
+      return { id };
+    }
     this.ensureDraft(tpl);
     await this.templateRepo.update(id, {
       ...(dto.name ? { name: dto.name } : {}),
